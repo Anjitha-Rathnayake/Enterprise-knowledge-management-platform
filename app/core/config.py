@@ -11,8 +11,10 @@ Why pydantic-settings:
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -83,16 +85,32 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "enterprise-knowledge-assistant"
 
-    # --- Auth ---
+    # --- Auth (login tokens are JWTs signed with this secret) ---
     jwt_secret: SecretStr = SecretStr("change-me")
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_issuer: str = "northwind-knowledge-assistant"
+    jwt_expire_minutes: int = Field(default=60, ge=1, le=24 * 60)  # sign in again after this
 
     # --- Rate limiting (token bucket, per user) ---
-    rate_limit_capacity: int = 10
-    rate_limit_refill_per_second: float = 0.5
+    # A user can send up to CAPACITY messages in a burst; then one more every 1/REFILL seconds.
+    rate_limit_capacity: int = Field(default=10, ge=1)
+    rate_limit_refill_per_second: float = Field(default=0.5, gt=0)
+    # Login attempts per client address: slows down password guessing.
+    login_rate_limit_capacity: int = Field(default=5, ge=1)
+    login_rate_limit_refill_per_second: float = Field(default=0.1, gt=0)  # one more try every 10 s
 
     # --- Service URLs ---
     api_base_url: str = "http://localhost:8000"
     mcp_server_url: str = "http://localhost:8001"
+
+    @model_validator(mode="after")
+    def _require_strong_jwt_secret_in_production(self) -> "Settings":
+        # Anyone who knows the secret can make a token for any user and role. The placeholder
+        # is tolerated while developing (with a warning at startup), never in production.
+        secret = self.jwt_secret.get_secret_value()
+        if self.app_env == "production" and (secret == "change-me" or len(secret) < MIN_JWT_SECRET_LENGTH):
+            raise ValueError(f"JWT_SECRET must be set to a random value of at least {MIN_JWT_SECRET_LENGTH} characters in production.")
+        return self
 
     def missing_secrets(self) -> list[str]:
         """Names of required API keys that are not set. Used by the readiness check."""

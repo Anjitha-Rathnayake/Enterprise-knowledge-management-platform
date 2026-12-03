@@ -1,12 +1,13 @@
 """Tests for the Streamlit frontend: the API client, the turn state and the page itself."""
 
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import pytest
 import streamlit as st
 from starlette.testclient import TestClient
+from streamlit.proto.TextInput_pb2 import TextInput
 from streamlit.testing.v1 import AppTest
 
 from frontend.api_client import ApiClient, ApiError, StreamEvent, parse_sse
@@ -76,7 +77,9 @@ def test_client_reads_the_real_api_stream(app):
         response = server.request(request.method, request.url.path, headers=request.headers, content=request.content)
         return httpx.Response(response.status_code, headers=response.headers, content=response.content)
 
-    client = ApiClient("http://testserver", "analyst.demo", transport=httpx.MockTransport(forward))
+    transport = httpx.MockTransport(forward)
+    login = ApiClient("http://testserver", transport=transport).login("analyst.demo", "Analyst#2026")
+    client = ApiClient("http://testserver", login["access_token"], transport=transport)
 
     turn = TurnState("What caused the outage?")
     for event in client.stream_chat(turn.question):
@@ -88,6 +91,21 @@ def test_client_reads_the_real_api_stream(app):
     assert turn.citations[0]["verified"] is True
     assert turn.last("tool_call")["tool"] == "knowledge_search"
     assert client.me()["access_levels"] == ["internal", "confidential"]
+
+    with pytest.raises(ApiError, match="Wrong user ID or password"):
+        ApiClient("http://testserver", transport=transport).login("analyst.demo", "wrong")
+
+
+def test_client_sends_the_login_token():
+    seen = {}
+
+    def handler(request):
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json={"user_id": "x"})
+
+    ApiClient("http://api", "abc.def.ghi", transport=httpx.MockTransport(handler)).me()
+
+    assert seen["auth"] == "Bearer abc.def.ghi"
 
 
 # --- Turn state -------------------------------------------------------------------------
@@ -147,21 +165,44 @@ def test_failed_turn_does_not_mark_agents_as_skipped():
 # --- The Streamlit page -----------------------------------------------------------------
 
 
+USER = {
+    "user_id": "analyst.demo", "display_name": "Anuki", "role": "analyst", "department": "it_ops",
+    "access_levels": ["internal", "confidential"], "allowed_tools": ["knowledge_search", "python_analysis"],
+}
+
+
+class FakeApi:
+    """Replaces the HTTP calls with canned answers and records what the page sent."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str | None]] = []
+        self.chat_events: Callable[[], list[StreamEvent]] = events_for_greeting
+        self.chat_error: ApiError | None = None
+
+    def install(self, monkeypatch) -> None:
+        api = self
+
+        def login(self, username, password):
+            if (username, password) != ("analyst.demo", "Analyst#2026"):
+                raise ApiError("Wrong user ID or password.", "NOT_AUTHENTICATED", 401)
+            return {"access_token": "token-1", "expires_in": 3600, "user": USER}
+
+        def stream_chat(self, message, session_id=None):
+            api.sent.append((message, session_id))
+            if api.chat_error:
+                raise api.chat_error
+            yield from api.chat_events()
+
+        monkeypatch.setattr(ApiClient, "login", login)
+        monkeypatch.setattr(ApiClient, "readiness", lambda self: {"status": "ready", "checks": {"agents_ready": True}})
+        monkeypatch.setattr(ApiClient, "stream_chat", stream_chat)
+
+
 @pytest.fixture
-def fake_api(monkeypatch) -> list[tuple[str, str | None]]:
-    """Replace the HTTP calls with canned answers; returns the questions the page sent."""
-    sent: list[tuple[str, str | None]] = []
-    user = {"user_id": "analyst.demo", "display_name": "Anuki", "role": "analyst", "department": "it_ops", "access_levels": ["internal", "confidential"]}
-    ready = {"status": "ready", "checks": {"agents_ready": True}, "missing_configuration": []}
-
-    def stream_chat(self, message: str, session_id: str | None = None) -> Iterator[StreamEvent]:
-        sent.append((message, session_id))
-        yield from events_for_greeting()
-
-    monkeypatch.setattr(ApiClient, "me", lambda self: user)
-    monkeypatch.setattr(ApiClient, "readiness", lambda self: ready)
-    monkeypatch.setattr(ApiClient, "stream_chat", stream_chat)
-    return sent
+def fake_api(monkeypatch) -> FakeApi:
+    api = FakeApi()
+    api.install(monkeypatch)
+    return api
 
 
 @pytest.fixture(autouse=True)
@@ -171,9 +212,39 @@ def clear_streamlit_cache():
     st.cache_data.clear()
 
 
-def test_page_chats_and_explains_the_turn(fake_api):
+def sign_in(page: AppTest, username: str = "analyst.demo", password: str = "Analyst#2026") -> AppTest:
+    page.text_input[0].input(username)
+    page.text_input[1].input(password)
+    return page.button[0].click().run()
+
+
+def signed_in_page() -> AppTest:
     page = AppTest.from_file(APP_FILE, default_timeout=30).run()
+    return sign_in(page)
+
+
+def test_page_asks_to_sign_in_first(fake_api):
+    page = AppTest.from_file(APP_FILE, default_timeout=30).run()
+
     assert not page.exception
+    assert len(page.chat_input) == 0  # no chat before signing in
+    assert [t.label for t in page.text_input] == ["User ID", "Password"]
+    assert page.text_input[1].proto.type == TextInput.Type.PASSWORD  # typed characters are hidden
+
+
+def test_wrong_password_shows_an_error(fake_api):
+    page = AppTest.from_file(APP_FILE, default_timeout=30).run()
+
+    sign_in(page, password="nope")
+
+    assert "Wrong user ID or password." in page.error[0].value
+    assert len(page.chat_input) == 0
+
+
+def test_page_chats_and_explains_the_turn(fake_api):
+    page = signed_in_page()
+    assert not page.exception
+    assert "Anuki" in page.sidebar.markdown[0].value
 
     page.chat_input[0].set_value("hello").run()
     page.chat_input[0].set_value("and again?").run()
@@ -181,19 +252,48 @@ def test_page_chats_and_explains_the_turn(fake_api):
     assert not page.exception
     assert [m.name for m in page.chat_message] == ["user", "assistant", "user", "assistant"]
     assert page.chat_message[1].markdown[0].value == "Hello!"
-    assert fake_api == [("hello", None), ("and again?", "s1")]  # second turn continues the session
+    assert fake_api.sent == [("hello", None), ("and again?", "s1")]  # second turn continues the session
     shown = " ".join(m.value for m in page.markdown)
     assert "Retrieval agent" in shown and "⏭️" in shown  # pipeline, with search skipped
+    assert not page.chat_input[0].disabled  # enabled again once the answer is done
+
+
+def test_rate_limit_is_shown_in_the_chat(fake_api):
+    fake_api.chat_error = ApiError("Too many requests. Please wait 2 seconds and try again.", "RATE_LIMITED", 429)
+    page = signed_in_page()
+
+    page.chat_input[0].set_value("hello").run()
+
+    assert "Please wait 2 seconds" in page.chat_message[1].error[0].value
+
+
+def test_expired_session_returns_to_sign_in(fake_api):
+    fake_api.chat_error = ApiError("Your session has expired. Please sign in again.", "NOT_AUTHENTICATED", 401)
+    page = signed_in_page()
+
+    page.chat_input[0].set_value("hello").run()
+
+    assert len(page.chat_input) == 0
+    assert "session has expired" in page.warning[0].value
+
+
+def test_sign_out_forgets_the_user(fake_api):
+    page = signed_in_page()
+
+    page.sidebar.button[0].click().run()  # "Sign out"
+
+    assert len(page.chat_input) == 0
+    assert page.session_state.token is None
 
 
 def test_page_works_without_the_api(monkeypatch):
     monkeypatch.setenv("API_BASE_URL", "http://127.0.0.1:9")  # nothing listens there
-
     page = AppTest.from_file(APP_FILE, default_timeout=30).run()
 
+    sign_in(page)
+
     assert not page.exception
-    assert "Cannot reach the assistant" in page.sidebar.error[0].value
-    assert page.chat_input[0].disabled
+    assert "Cannot reach the assistant" in page.error[0].value
 
 
 def test_outdated_api_is_explained():

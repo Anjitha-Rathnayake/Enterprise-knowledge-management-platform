@@ -8,7 +8,8 @@ It is a LangChain tool, so:
 Security: the user's role is NOT an argument. The tool reads it from the run's AgentContext,
 which comes from the authenticated request and cannot be changed by the LLM. So even if a
 prompt injection makes the model ask for restricted documents, the search only covers the
-namespaces the real user may see. Without a context, the tool refuses (deny by default).
+namespaces the real user may see. Before searching, the tool checks the role may use it
+(tools/registry.py); without a signed-in user it refuses (deny by default).
 
 The tool returns two things (response_format="content_and_artifact"):
 - content:  short text for an LLM to read,
@@ -18,15 +19,13 @@ The tool returns two things (response_format="content_and_artifact"):
 from datetime import date
 
 from langchain_core.tools import BaseTool, StructuredTool
-from langgraph.runtime import get_runtime
 from pydantic import BaseModel, Field
 
-from app.agents.state import AgentContext
-from app.core.exceptions import AuthorizationError
 from app.ingestion.models import Department, DocumentType
 from app.retrieval.filters import ReferenceId, SearchFilters
 from app.retrieval.hybrid import HybridRetriever
 from app.retrieval.models import SearchResult
+from app.tools.registry import authorize_tool_call
 
 TOOL_NAME = "knowledge_search"
 
@@ -60,14 +59,8 @@ def make_knowledge_search_tool(retriever: HybridRetriever) -> BaseTool:
         reference_ids: list[str] | None = None,
         top_k: int = 6,
     ) -> tuple[str, SearchResult]:
-        # Deny by default: no run context (or no user in it) means no search.
-        try:
-            runtime = get_runtime(AgentContext)
-        except RuntimeError:
-            runtime = None
-        context = getattr(runtime, "context", None)
-        if not isinstance(context, AgentContext):
-            raise AuthorizationError("Search needs an authenticated user context.")
+        # Who is asking, and may their role use this tool? Refuses if there is no user.
+        context = authorize_tool_call(TOOL_NAME)
 
         filters = SearchFilters(
             departments=departments,

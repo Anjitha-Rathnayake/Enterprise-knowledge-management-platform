@@ -113,7 +113,7 @@ async def test_follow_up_question_keeps_conversation_history():
 
 async def test_search_tool_refuses_without_user_context():
     tool = make_knowledge_search_tool(FakeRetriever())
-    with pytest.raises(Exception, match="authenticated user context"):
+    with pytest.raises(Exception, match="needs a signed-in user"):
         await tool.ainvoke({"query": "anything"})
 
 

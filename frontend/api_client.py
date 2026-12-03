@@ -70,10 +70,10 @@ def _error_from_response(response: httpx.Response) -> ApiError:
 
 
 class ApiClient:
-    def __init__(self, base_url: str, user_id: str, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, base_url: str, token: str | None = None, transport: httpx.BaseTransport | None = None) -> None:
         self.base_url = base_url.rstrip("/")
-        # Temporary login: the demo user ID is sent in a header. Step 8 replaces it with a token.
-        self.headers = {"X-User-Id": user_id}
+        # The login token from POST /auth/login, sent with every request.
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.transport = transport  # tests pass a fake transport
 
     def _client(self, timeout: httpx.Timeout) -> httpx.Client:
@@ -92,24 +92,40 @@ class ApiClient:
     def readiness(self) -> dict[str, Any]:
         return self._get("/health/ready")
 
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        """Returns {"access_token", "expires_in", "user"}; ApiError with the reason if refused."""
+        try:
+            with self._client(QUICK_TIMEOUT) as client:
+                response = client.post("/auth/login", json={"username": username, "password": password})
+        except httpx.HTTPError as exc:
+            raise ApiError("Cannot reach the assistant service. Is the API running?", "API_UNREACHABLE") from exc
+        if response.status_code == 404:
+            raise self._outdated()
+        if response.status_code != 200:
+            raise _error_from_response(response)
+        return response.json()
+
+    def _outdated(self) -> ApiError:
+        return ApiError(
+            f"The API at {self.base_url} is an older version without these endpoints. "
+            "Stop every running API server and start it again.",
+            "API_OUTDATED",
+            404,
+        )
+
     def me(self) -> dict[str, Any]:
         try:
-            return self._get("/chat/me")
+            return self._get("/auth/me")
         except ApiError as exc:
-            if exc.status_code == 404:  # something answers, but without the chat endpoints
-                raise ApiError(
-                    f"The API at {self.base_url} is an older version without the chat endpoints. "
-                    "Stop every running API server and start it again.",
-                    "API_OUTDATED",
-                    404,
-                ) from exc
+            if exc.status_code == 404:  # something answers, but without the auth endpoints
+                raise self._outdated() from exc
             raise
 
     def stream_chat(self, message: str, session_id: str | None = None) -> Iterator[StreamEvent]:
         """Ask a question and yield the events as they arrive.
 
-        Problems before streaming starts (not logged in, invalid message, assistant down)
-        raise ApiError. Problems during streaming arrive as an "error" event from the
+        Problems before streaming starts (not signed in or session expired: 401, too many
+        messages: 429, invalid message: 422, assistant down: 503) raise ApiError. Problems during streaming arrive as an "error" event from the
         backend; a lost connection is turned into one too, so the UI handles both the same way.
         """
         body: dict[str, Any] = {"message": message}

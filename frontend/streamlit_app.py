@@ -1,15 +1,18 @@
-"""Streamlit chat app: pick a user, chat with the assistant, watch the agents work.
+"""Streamlit chat app: sign in, chat with the assistant, watch the agents work.
 
 Run from the project folder, with the API already running (uvicorn app.main:app):
     streamlit run frontend/streamlit_app.py
 
-Layout:
-    sidebar   who you are (role and what you may see), new conversation, service status
-    left      the chat, answers streaming word by word, with sources under each answer
-    right     the agent activity panel: plan, tool calls, retrieval scores, citation checks
+Pages:
+    sign-in   user ID and password -> a login token from the API
+    chat      sidebar: who you are (role, what you may see and use), new conversation,
+                       sign out, service status
+              left:    the chat, answers streaming word by word, with sources
+              right:   the agent activity panel: plan, tool calls, retrieval, citation checks
 
 Streamlit runs this script from top to bottom on every interaction. Everything that must
-survive between runs (the turns of the conversation, the session ID) lives in st.session_state.
+survive between runs (login token, conversation turns, session ID) lives in st.session_state,
+which belongs to this browser tab only. The token is never written to disk.
 """
 
 import os
@@ -36,10 +39,14 @@ API_BASE_URL = (
 )
 MAX_MESSAGE_CHARS = 2000  # same limit as the API
 
-# Demo accounts (defined in app/auth/users.py). Step 8 replaces this picker with a login form.
-DEMO_USERS = ["viewer.demo", "analyst.demo", "admin.demo"]
 ACCESS_ICONS = {"internal": "🟢", "confidential": "🟠", "restricted": "🔴"}
-
+DEMO_ACCOUNTS = """
+| User ID | Password | Role | Can search |
+|---|---|---|---|
+| `viewer.demo` | `Viewer#2026` | viewer | 🟢 internal |
+| `analyst.demo` | `Analyst#2026` | analyst | 🟢 internal, 🟠 confidential |
+| `admin.demo` | `Admin#2026` | administrator | 🟢 🟠 and 🔴 restricted |
+"""
 EXAMPLE_QUESTIONS = [
     "How many days of annual leave do staff get?",
     "What caused INC-2026-014 and what are the corrective actions?",
@@ -51,56 +58,91 @@ st.set_page_config(page_title="Northwind Knowledge Assistant", page_icon="🏦",
 
 # --- Session state --------------------------------------------------------------------
 
+
 def start_new_conversation() -> None:
     st.session_state.turns = []
     st.session_state.session_id = None
-    st.session_state.selected_turn = None
 
 
-if "turns" not in st.session_state:
+def sign_out(notice: str | None = None) -> None:
+    """Forget the token and the conversation. The API keeps no session to close."""
+    st.session_state.token = None
+    st.session_state.user = None
+    st.session_state.notice = notice
     start_new_conversation()
-    st.session_state.user_id = DEMO_USERS[1]
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def load_user(user_id: str) -> dict:
-    return ApiClient(API_BASE_URL, user_id).me()
+def queue_question() -> None:
+    """Chat box callback: keep the question for this run, which then blocks the chat box."""
+    st.session_state.pending_question = st.session_state.chat_box
+
+
+if "token" not in st.session_state:
+    sign_out()
 
 
 @st.cache_data(ttl=15, show_spinner=False)
 def load_readiness() -> dict:
-    return ApiClient(API_BASE_URL, DEMO_USERS[0]).readiness()
+    return ApiClient(API_BASE_URL).readiness()
 
 
-# --- Sidebar: user, conversation, service status ----------------------------------------
+# --- Sign-in page -----------------------------------------------------------------------
+
+
+def show_sign_in() -> None:
+    _, middle, _ = st.columns([1, 2, 1])
+    with middle:
+        st.title("🏦 Northwind Knowledge Assistant")
+        st.caption("Commercial Bank · internal use only")
+        if st.session_state.notice:
+            st.warning(st.session_state.notice, icon="🔒")
+        with st.form("sign_in"):
+            username = st.text_input("User ID")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if submitted:
+            try:
+                result = ApiClient(API_BASE_URL).login(username.strip(), password)
+            except ApiError as exc:
+                st.error(exc.message, icon="🚫")
+            else:
+                st.session_state.token = result["access_token"]
+                st.session_state.user = result["user"]
+                st.session_state.notice = None
+                start_new_conversation()
+                st.rerun()
+        with st.expander("Demo accounts"):
+            st.markdown(DEMO_ACCOUNTS)
+            st.caption("Each role sees different documents, so the same question can get different answers.")
+
+
+if not st.session_state.token:
+    show_sign_in()
+    st.stop()
+
+
+# --- Signed in --------------------------------------------------------------------------
+
+user: dict = st.session_state.user
+turns: list[TurnState] = st.session_state.turns
+# The question sent in this run, if any. Taken out of the session state at once, so an
+# interrupted run can never send it twice.
+question: str | None = st.session_state.pop("pending_question", None)
+busy = question is not None  # while an answer streams, inputs that would interrupt it are off
 
 with st.sidebar:
     st.title("🏦 Northwind")
     st.caption("Commercial Bank · Knowledge Assistant")
-
-    user_id = st.selectbox(
-        "Signed in as (demo)",
-        DEMO_USERS,
-        key="user_id",
-        on_change=start_new_conversation,  # conversations belong to one user
-        help="Each demo user has a different role, so sees different documents.",
-    )
-    user, connected = None, False
-    try:
-        user = load_user(user_id)
-        connected = True
-    except ApiError as exc:
-        st.error(exc.message, icon="🔌")
-
-    if user:
-        st.markdown(f"**{user['display_name']}**  \nRole: `{user['role']}` · {user['department'].replace('_', ' ')}")
-        levels = " ".join(f"{ACCESS_ICONS.get(level, '')} {level}" for level in user["access_levels"])
-        st.caption(f"Can search: {levels}")
+    st.markdown(f"**{user['display_name']}**  \n`{user['user_id']}` · role `{user['role']}`")
+    levels = " ".join(f"{ACCESS_ICONS.get(level, '')} {level}" for level in user["access_levels"])
+    st.caption(f"Can search: {levels}")
+    st.caption("Tools: " + ", ".join(f"`{tool}`" for tool in user["allowed_tools"]))
+    st.button("Sign out", on_click=sign_out, disabled=busy, width="stretch")
 
     st.divider()
-    st.button("➕ New conversation", on_click=start_new_conversation, width="stretch")
+    st.button("➕ New conversation", on_click=start_new_conversation, disabled=busy, width="stretch")
     if st.session_state.session_id:
-        st.caption(f"Conversation `{st.session_state.session_id[:8]}…` · {len(st.session_state.turns)} turns")
+        st.caption(f"Conversation `{st.session_state.session_id[:8]}…` · {len(turns)} turns")
 
     with st.expander("Service status"):
         try:
@@ -112,32 +154,29 @@ with st.sidebar:
             st.markdown(f"⚠️ {exc.message}")
         st.caption(f"API: {API_BASE_URL}")
 
-
-# --- Main area: chat on the left, agent activity on the right ---------------------------
-
 st.title("Knowledge Assistant")
 st.caption("Answers come only from the bank's internal documents, with sources you can check.")
 
-# Read the chat box first: on a run with a new question, the activity column shows the live
-# view instead of the previous turn's panel. (The chat box is always pinned to the bottom of
-# the page, wherever it appears in the script.)
-question = st.chat_input(
-    "Ask about policies, incidents, runbooks, products…" if connected else "The assistant is not reachable",
+# The chat box is always pinned to the bottom of the page, wherever it is in the script.
+# While an answer streams it is disabled, so a new question cannot cut the answer off.
+st.chat_input(
+    "Waiting for the answer…" if busy else "Ask about policies, incidents, runbooks, products…",
+    key="chat_box",
     max_chars=MAX_MESSAGE_CHARS,
-    disabled=not connected,
+    disabled=busy,
+    on_submit=queue_question,
 )
 
 chat_col, activity_col = st.columns([3, 2], gap="large")
-turns: list[TurnState] = st.session_state.turns
 
 with chat_col:
-    if not turns and not question:
+    if not turns and not busy:
         st.info("Try asking:\n\n" + "\n".join(f"- {q}" for q in EXAMPLE_QUESTIONS), icon="💬")
     for turn in turns:
         render_turn(turn)
 
 with activity_col:
-    if question:
+    if busy:
         live = LiveActivity(st.container())
     else:
         # Which turn the panel explains: the latest by default, or one the user picks.
@@ -150,10 +189,13 @@ with activity_col:
 
 if question:
     turn = TurnState(question)
-    client = ApiClient(API_BASE_URL, user_id)
+    client = ApiClient(API_BASE_URL, st.session_state.token)
     with chat_col:
         stream_turn(turn, client.stream_chat(question, st.session_state.session_id), on_activity=live.update)
 
-    turns.append(turn)
-    st.session_state.session_id = turn.session_id or st.session_state.session_id
+    if turn.error and turn.error.get("code") == "NOT_AUTHENTICATED":
+        sign_out("Your session has expired. Please sign in again.")
+    else:
+        turns.append(turn)
+        st.session_state.session_id = turn.session_id or st.session_state.session_id
     st.rerun()  # draw the finished turn from session state, with its full activity panel

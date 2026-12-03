@@ -21,7 +21,7 @@ def app(app):
 
     @app.get("/_test/rate-limited")
     async def rate_limited():
-        raise RateLimitExceededError()
+        raise RateLimitExceededError(retry_after_seconds=7)
 
     @app.get("/_test/bug")
     async def bug():
@@ -50,6 +50,7 @@ async def test_rate_limit_error_is_429(client):
 
     assert response.status_code == 429
     assert response.json()["error"]["code"] == "RATE_LIMITED"
+    assert response.headers["Retry-After"] == "7"  # tells the client how long to wait
 
 
 async def test_unexpected_error_returns_generic_500_without_leaking(client):

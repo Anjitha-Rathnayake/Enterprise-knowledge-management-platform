@@ -74,18 +74,33 @@ pytest                            # run the tests
 
 | Endpoint | What it does |
 |---|---|
+| `POST /auth/login` | Sign in with user ID and password, get a login token (valid 60 minutes) |
+| `GET /auth/me` | Who you are, your role, what you may search and which tools you may use |
 | `POST /chat/stream` | Ask a question. The answer and the agents' activity arrive live as Server-Sent Events |
 | `POST /chat` | The same, returned as one JSON response |
 | `GET /chat/sessions/{session_id}` | The messages of one of your conversations |
-| `GET /chat/me` | Who you are logged in as, and your role |
+| `GET /admin/users`, `GET /admin/permissions` | Users, and what each role may see and use (administrators only) |
 | `GET /health`, `GET /health/ready` | Liveness, and readiness of each dependency |
 
-Demo users (until login is added in step 8, send the user ID in the `X-User-Id` header):
-`viewer.demo` (viewer), `analyst.demo` (analyst), `admin.demo` (administrator).
+Demo accounts:
+
+| User ID | Password | Role | Can search |
+|---|---|---|---|
+| `viewer.demo` | `Viewer#2026` | viewer | internal documents |
+| `analyst.demo` | `Analyst#2026` | analyst | internal and confidential |
+| `admin.demo` | `Admin#2026` | administrator | internal, confidential and restricted |
+
+Every endpoint except login and health needs the token: `Authorization: Bearer <token>`.
+In the API docs (`/docs`), sign in with `POST /auth/login`, then paste the token into **Authorize**.
 
 ```powershell
-curl.exe -N -X POST http://localhost:8000/chat/stream -H "X-User-Id: analyst.demo" -H "Content-Type: application/json" -d '{\"message\": \"What caused INC-2026-014?\"}'
+$token = (Invoke-RestMethod -Method Post http://localhost:8000/auth/login -ContentType "application/json" -Body '{"username": "analyst.demo", "password": "Analyst#2026"}').access_token
+curl.exe -N -X POST http://localhost:8000/chat/stream -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{\"message\": \"What caused INC-2026-014?\"}'
 ```
+
+Each user may send 10 messages in a burst, then one more every 2 seconds (token bucket); after
+that the API answers `429` with a `Retry-After` header. Sign-in is limited to 5 attempts, then
+one every 10 seconds per address. See [docs/security.md](docs/security.md).
 
 Streamed events, in order: `session` → `activity` (plan, tool calls, retrieval) and `node_completed` →
 `token` (the answer, piece by piece) → `final` (answer, citations, sources with scores) → `done`.
@@ -110,7 +125,10 @@ streamlit run frontend/streamlit_app.py     # opens http://localhost:8501
   - warnings whenever the assistant fell back to a simpler behaviour
   - a timeline of every event
   With several turns, *Explain turn* shows the activity of an earlier answer.
-- **Sidebar:** pick a demo user to see how answers change by role, start a new conversation,
-  check the status of each service.
+- **Sidebar:** who you are signed in as, what your role may search and use, sign out, start a
+  new conversation, check the status of each service. Sign in as different demo users to see
+  how answers change by role.
+
+While an answer streams, the chat box is blocked, so a new question cannot cut it off.
 
 The UI talks to the backend only through the API (`API_BASE_URL`, default `http://localhost:8000`).

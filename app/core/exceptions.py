@@ -33,9 +33,16 @@ class AppError(Exception):
     error_code: str = "INTERNAL_ERROR"
     default_message: str = "Something went wrong. Please try again."
 
-    def __init__(self, message: str | None = None, *, details: dict[str, Any] | None = None):
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ):
         self.message = message or self.default_message
         self.details = details or {}  # extra info for the logs, not sent to the user
+        self.headers = headers  # extra response headers, e.g. Retry-After
         super().__init__(self.message)
 
 
@@ -53,6 +60,10 @@ class AuthenticationError(AppError):
     error_code = "NOT_AUTHENTICATED"
     default_message = "Please sign in to continue."
 
+    def __init__(self, message: str | None = None, *, details: dict[str, Any] | None = None):
+        # The standard header telling clients which kind of login is expected.
+        super().__init__(message, details=details, headers={"WWW-Authenticate": "Bearer"})
+
 
 class AuthorizationError(AppError):
     status_code = status.HTTP_403_FORBIDDEN
@@ -64,6 +75,12 @@ class RateLimitExceededError(AppError):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     error_code = "RATE_LIMITED"
     default_message = "Too many requests. Please wait a moment and try again."
+
+    def __init__(self, retry_after_seconds: int, message: str | None = None, *, details: dict[str, Any] | None = None):
+        self.retry_after_seconds = retry_after_seconds
+        message = message or f"Too many requests. Please wait {retry_after_seconds} seconds and try again."
+        # Retry-After is the standard header telling clients how long to wait.
+        super().__init__(message, details=details, headers={"Retry-After": str(retry_after_seconds)})
 
 
 # --- Dependency errors (a service we rely on failed) ---
@@ -138,7 +155,9 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
         path=request.url.path,
         **exc.details,
     )
-    return JSONResponse(status_code=exc.status_code, content=_error_body(exc.error_code, exc.message))
+    return JSONResponse(
+        status_code=exc.status_code, content=_error_body(exc.error_code, exc.message), headers=exc.headers
+    )
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

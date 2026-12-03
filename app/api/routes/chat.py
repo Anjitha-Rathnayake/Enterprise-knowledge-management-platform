@@ -3,7 +3,9 @@
 POST /chat/stream          Server-Sent Events: the answer and the agents' activity, live.
 POST /chat                 The same turn as one JSON response (for simple clients and tests).
 GET  /chat/sessions/{id}   The messages of one of the caller's conversations.
-GET  /chat/me              Who the caller is (user, role).
+
+All need a login token (see auth.py). Sending a message costs one token from the user's
+rate-limit bucket (429 when empty); reading history does not.
 
 Streamed event types, in order:
     session          {session_id}                    always first
@@ -30,9 +32,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.agents.runner import load_history, run_chat_turn
 from app.agents.state import AgentContext
-from app.api.dependencies import AgentGraph, CurrentUser, SettingsDep
-from app.api.schemas import SESSION_ID_PATTERN, ChatRequest, ChatResponse, SessionHistory, UserOut
-from app.auth.rbac import allowed_access_levels
+from app.api.dependencies import AgentGraph, CurrentUser, RateLimitedUser, SettingsDep
+from app.api.schemas import SESSION_ID_PATTERN, ChatRequest, ChatResponse, SessionHistory
 from app.auth.users import User
 from app.core.exceptions import AppError, ChatTimeoutError, NotFoundError, error_details
 from app.core.logging import get_logger
@@ -50,7 +51,7 @@ def agent_context(user: User, session_id: str | None) -> AgentContext:
 
 @router.post("/stream", response_class=EventSourceResponse, summary="Ask a question, stream the answer")
 async def chat_stream(
-    body: ChatRequest, user: CurrentUser, graph: AgentGraph, settings: SettingsDep
+    body: ChatRequest, user: RateLimitedUser, graph: AgentGraph, settings: SettingsDep
 ) -> AsyncIterable[ServerSentEvent]:
     context = agent_context(user, body.session_id)
     log.info("chat_started", session_id=context.session_id, streaming=True)
@@ -72,7 +73,7 @@ async def chat_stream(
 
 
 @router.post("", response_model=ChatResponse, summary="Ask a question, get the whole answer")
-async def chat(body: ChatRequest, user: CurrentUser, graph: AgentGraph, settings: SettingsDep) -> ChatResponse:
+async def chat(body: ChatRequest, user: RateLimitedUser, graph: AgentGraph, settings: SettingsDep) -> ChatResponse:
     context = agent_context(user, body.session_id)
     final: dict | None = None
     try:
@@ -94,14 +95,3 @@ async def get_session(session_id: SessionIdPath, user: CurrentUser, graph: Agent
         # Same answer for "does not exist" and "belongs to someone else": no information leak.
         raise NotFoundError("Conversation not found.")
     return SessionHistory(session_id=session_id, messages=messages)
-
-
-@router.get("/me", response_model=UserOut, summary="Who am I")
-async def me(user: CurrentUser) -> UserOut:
-    return UserOut(
-        user_id=user.user_id,
-        display_name=user.display_name,
-        role=user.role.value,
-        department=user.department,
-        access_levels=[level.value for level in allowed_access_levels(user.role)],
-    )

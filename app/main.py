@@ -13,7 +13,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI
 
 from app.agents.graph import build_graph, create_memory_checkpointer, open_agent_dependencies
-from app.api.routes import chat, health
+from app.api.routes import admin, auth, chat, health
 from app.core.config import get_settings
 from app.core.exceptions import AppError, register_exception_handlers
 from app.core.logging import get_logger, setup_logging
@@ -59,10 +59,13 @@ def create_app() -> FastAPI:
         description="AI assistant that answers questions from the bank's internal knowledge base.",
         lifespan=lifespan,
     )
+    app.state.rate_limiters = {}  # token buckets, see app/core/rate_limit.py
     register_middleware(app)
     register_exception_handlers(app)
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(chat.router)
+    app.include_router(admin.router)
     return app
 
 

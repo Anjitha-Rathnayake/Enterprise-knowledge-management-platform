@@ -94,3 +94,36 @@ class UserOut(BaseModel):
     role: str
     department: str
     access_levels: list[str] = Field(description="Document sensitivity levels this user may search")
+    allowed_tools: list[str] = Field(description="Tools the agents may use on this user's behalf")
+
+
+# --- Login ---
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=64)
+    # Length limit: a huge "password" would make the deliberately slow hash even slower.
+    password: str = Field(min_length=1, max_length=128)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int = Field(description="Seconds until the token expires")
+    user: UserOut
+
+
+# --- Administration ---
+
+
+class RolePermissions(BaseModel):
+    role: str
+    access_levels: list[str]
+    tools: list[str]
+
+
+class PermissionsOut(BaseModel):
+    roles: list[RolePermissions]
+    rate_limit: dict[str, float]

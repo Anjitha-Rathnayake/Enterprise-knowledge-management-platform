@@ -5,11 +5,11 @@ import json
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from tests.conftest import make_settings
+from tests.conftest import auth_headers, make_settings
 from tests.fakes import Harness
 
-VIEWER = {"X-User-Id": "viewer.demo"}
-ANALYST = {"X-User-Id": "analyst.demo"}
+VIEWER = auth_headers("viewer.demo")
+ANALYST = auth_headers("analyst.demo")
 
 
 def parse_sse(text: str) -> list[tuple[str, dict]]:
@@ -66,17 +66,16 @@ async def test_non_streaming_chat_returns_full_answer(client):
     assert body["intent"] == "knowledge_question"
 
 
-async def test_unknown_user_is_rejected_before_streaming(client):
-    response = await client.post("/chat/stream", json={"message": "hi"}, headers={"X-User-Id": "mallory"})
+async def test_missing_login_is_rejected_before_streaming(client):
+    response = await client.post("/chat/stream", json={"message": "hi"})
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "NOT_AUTHENTICATED"
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-async def test_header_login_is_disabled_in_production(client, use_settings):
-    use_settings(app_env="production")
-
-    response = await client.post("/chat", json={"message": "hi"}, headers=VIEWER)
+async def test_old_header_login_no_longer_works(client):
+    response = await client.post("/chat", json={"message": "hi"}, headers={"X-User-Id": "admin.demo"})
 
     assert response.status_code == 401
 
@@ -133,11 +132,43 @@ async def test_users_cannot_read_each_others_sessions(client):
     assert response.status_code == 404
 
 
-async def test_me_returns_user_and_role(client):
-    response = await client.get("/chat/me", headers=ANALYST)
+async def test_chat_is_rate_limited_per_user(client, use_settings):
+    use_settings(rate_limit_capacity=2, rate_limit_refill_per_second=0.01)
 
-    assert response.json()["role"] == "analyst"
-    assert response.json()["access_levels"] == ["internal", "confidential"]
+    statuses = [(await client.post("/chat", json={"message": "hi"}, headers=VIEWER)).status_code for _ in range(3)]
+    other_user = await client.post("/chat", json={"message": "hi"}, headers=ANALYST)
+
+    assert statuses == [200, 200, 429]
+    assert other_user.status_code == 200  # each user has their own bucket
+
+
+async def test_rate_limited_stream_gets_429_before_streaming(client, use_settings):
+    use_settings(rate_limit_capacity=1, rate_limit_refill_per_second=0.01)
+    await client.post("/chat/stream", json={"message": "hi"}, headers=VIEWER)
+
+    response = await client.post("/chat/stream", json={"message": "hi"}, headers=VIEWER)
+
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "RATE_LIMITED"
+    assert int(response.headers["Retry-After"]) >= 1
+
+
+async def test_reading_history_does_not_use_up_the_rate_limit(client, use_settings):
+    use_settings(rate_limit_capacity=1, rate_limit_refill_per_second=0.01)
+    first = await client.post("/chat", json={"message": "hi"}, headers=VIEWER)
+
+    for _ in range(3):
+        history = await client.get(f"/chat/sessions/{first.json()['session_id']}", headers=VIEWER)
+        assert history.status_code == 200
+
+
+async def test_successful_chat_reports_remaining_requests(client, use_settings):
+    use_settings(rate_limit_capacity=5)
+
+    response = await client.post("/chat", json={"message": "hi"}, headers=VIEWER)
+
+    assert response.headers["X-RateLimit-Limit"] == "5"
+    assert response.headers["X-RateLimit-Remaining"] == "4"
 
 
 def test_main_model_cannot_use_up_the_whole_chat_time():

@@ -16,13 +16,19 @@ import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
 
+from app.auth.security import create_access_token
+from app.auth.users import get_user
 from app.core.config import Settings, get_settings
 from app.main import create_app
 
 
+TEST_JWT_SECRET = SecretStr("test-only-jwt-secret-0123456789abcdef")
+
+
 def make_settings(**overrides: object) -> Settings:
     """Settings with no API keys unless a test passes them in."""
-    return Settings(_env_file=None, **({"app_env": "test"} | overrides))  # type: ignore[arg-type]
+    defaults = {"app_env": "test", "jwt_secret": TEST_JWT_SECRET}
+    return Settings(_env_file=None, **(defaults | overrides))  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -57,3 +63,11 @@ ALL_KEYS = {
     "pinecone_api_key": SecretStr("test-pinecone-key"),
     "langsmith_api_key": SecretStr("test-langsmith-key"),
 }
+
+
+def auth_headers(user_id: str, **settings_overrides: object) -> dict[str, str]:
+    """Headers with a valid login token for a demo user, signed with the test settings."""
+    user = get_user(user_id)
+    assert user is not None, f"unknown demo user {user_id}"
+    token, _ = create_access_token(user, make_settings(**settings_overrides))
+    return {"Authorization": f"Bearer {token}"}
