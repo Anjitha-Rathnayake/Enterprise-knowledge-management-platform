@@ -76,6 +76,7 @@ class ChatResponse(BaseModel):
     citations: list[CitationOut] = Field(default_factory=list)
     sources: list[SourceOut] = Field(default_factory=list)
     retrieval: dict | None = None
+    research: dict | None = None  # research questions only: documents planned, read and failed
 
 
 class HistoryMessage(BaseModel):

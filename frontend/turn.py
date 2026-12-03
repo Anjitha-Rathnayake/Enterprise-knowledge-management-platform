@@ -16,6 +16,7 @@ from frontend.api_client import StreamEvent
 PIPELINE: dict[str, str] = {
     "supervisor": "Supervisor",
     "retrieval_agent": "Retrieval agent",
+    "research_agent": "Research agent",
     "response_agent": "Response agent",
     "memory_agent": "Memory agent",
 }

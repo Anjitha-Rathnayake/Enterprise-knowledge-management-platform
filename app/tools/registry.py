@@ -28,6 +28,9 @@ ANALYSTS_AND_ADMINS = frozenset({Role.ANALYST, Role.ADMINISTRATOR})
 TOOL_PERMISSIONS: dict[str, frozenset[Role]] = {
     # Read documents. What each role finds is limited by document access levels (rbac.py).
     "knowledge_search": ALL_ROLES,
+    # Research agent (RLM): reads whole documents for questions that span many of them.
+    # Same document limits as search: each role only reads the access levels it may see.
+    "document_research": ALL_ROLES,
     # Runs calculations over retrieved data (counts, trends): analysis work, not front-line staff.
     "python_analysis": ANALYSTS_AND_ADMINS,
 }

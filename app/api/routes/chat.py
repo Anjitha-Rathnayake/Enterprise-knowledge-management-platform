@@ -14,7 +14,7 @@ Streamed event types, in order:
     activity         {type, node, time, ...}         agent events (plan, tool calls, retrieval...)
     node_completed   {node}                          a LangGraph node finished
     token            {text}                          a piece of the answer
-    final            {answer, citations, sources, intent, retrieval}
+    final            {answer, citations, sources, intent, retrieval, research}
     error            {code, message, request_id}     only if something failed
     done             {}                              always last
 

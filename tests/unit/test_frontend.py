@@ -87,7 +87,9 @@ def test_client_reads_the_real_api_stream(app):
 
     assert turn.finished and turn.error is None
     assert turn.answer.endswith("[INC-2026-014-RCA: Root Cause].")
-    assert set(turn.node_status.values()) == {"done"}  # all four agents ran
+    # A knowledge question goes through retrieval, so the research agent is skipped.
+    assert turn.node_status == {"supervisor": "done", "retrieval_agent": "done", "research_agent": "skipped",
+                                "response_agent": "done", "memory_agent": "done"}
     assert turn.citations[0]["verified"] is True
     assert turn.last("tool_call")["tool"] == "knowledge_search"
     assert client.me()["access_levels"] == ["internal", "confidential"]
@@ -167,7 +169,7 @@ def test_failed_turn_does_not_mark_agents_as_skipped():
 
 USER = {
     "user_id": "analyst.demo", "display_name": "Anuki", "role": "analyst", "department": "it_ops",
-    "access_levels": ["internal", "confidential"], "allowed_tools": ["knowledge_search", "python_analysis"],
+    "access_levels": ["internal", "confidential"], "allowed_tools": ["document_research", "knowledge_search", "python_analysis"],
 }
 
 
@@ -361,3 +363,16 @@ def test_outdated_api_is_explained():
         client.me()
 
     assert error.value.code == "API_OUTDATED"
+
+
+def test_research_events_have_readable_lines():
+    from frontend.components.activity_panel import describe
+
+    split = describe({"type": "research_split", "chars": 9000, "limit": 6000, "halves": [["A-001"], ["B-001"]]})
+    failed = describe({"type": "research_batch", "status": "failed", "depth": 1, "documents": ["A-001"]})
+    done = describe({"type": "research_done", "read": ["A-001"], "selected": ["A-001", "B-001"], "llm_calls": 3,
+                     "max_depth": 1})
+
+    assert "split in half (A-001 | B-001)" in split
+    assert "Could not read" in failed
+    assert "read 1 of 2 chosen documents in 3 LLM calls, depth 1" in done

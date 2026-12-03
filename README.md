@@ -61,9 +61,12 @@ See [docs/retrieval.md](docs/retrieval.md) for how hybrid search works.
 ```powershell
 python -m scripts.chat --role analyst          # interactive, shows live agent activity
 python -m scripts.chat "What happened in INC-2026-014?" --role viewer
+python -m scripts.chat "Summarise the payment outages in 2026" --role analyst
 ```
 
-See [docs/agents.md](docs/agents.md) for the agent design.
+See [docs/agents.md](docs/agents.md) for the agent design. Questions that span many documents
+(summarise, compare, list all) go to the **research agent**, which reads whole documents in
+recursive batches instead of the top search results: see [docs/rlm.md](docs/rlm.md).
 
 ## Run the API
 
@@ -123,6 +126,8 @@ streamlit run frontend/streamlit_app.py     # opens http://localhost:8501
   - which agent is running (`✅ Supervisor → ⏳ Retrieval agent → ⚪ Response agent`)
   - the supervisor's plan: intent, search queries, filters and why
   - each search tool call, with hybrid, meaning (dense) and keyword (BM25) scores per source
+  - for research questions: the documents the planner chose, each recursive split and reading
+    call, and which documents were read or failed
   - the model that wrote the answer, how many citations were verified, the conversation memory
   - warnings whenever the assistant fell back to a simpler behaviour
   - a timeline of every event

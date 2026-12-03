@@ -79,6 +79,19 @@ class Settings(BaseSettings):
     chat_timeout_seconds: float = 120.0  # a whole chat turn is stopped after this long
     chat_max_message_chars: int = 2000
 
+    # --- Research agent (RLM, for questions that span many documents) ---
+    # Sized for Groq's free tier (about 8,000 tokens per minute per model). See docs/rlm.md.
+    research_max_documents: int = Field(default=12, ge=1, le=50)  # documents read per question
+    research_catalog_limit: int = Field(default=80, ge=5, le=500)  # catalog lines the planner sees
+    # A reading batch larger than this is split in half, recursively (about 1,500 tokens).
+    research_batch_chars: int = Field(default=6000, ge=500)
+    research_document_chars: int = Field(default=4000, ge=200)  # longer documents are cut
+    # Notes longer than this are condensed (again recursively) before the answer is written.
+    research_notes_chars: int = Field(default=6000, ge=500)
+    research_max_depth: int = Field(default=3, ge=0, le=5)  # how deep splitting/condensing may go
+    research_concurrency: int = Field(default=2, ge=1, le=8)  # reading calls at the same time
+    research_timeout_seconds: float = 60.0  # leaves time for the answer within chat_timeout_seconds
+
     # --- Memory ---
     # "sqlite": conversations and long-term memory survive restarts (files in memory_dir).
     # "memory": kept in the process only, lost on restart (tests, quick experiments).

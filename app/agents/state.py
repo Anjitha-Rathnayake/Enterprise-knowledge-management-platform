@@ -9,6 +9,7 @@ Two separate things are passed through the graph:
 2. AgentState: WHAT is happening. Each node reads it and returns only the fields it changes:
        supervisor      -> plan, memories, memory_candidates
        retrieval_agent -> retrieved, retrieval
+       research_agent  -> retrieved, retrieval, research   (questions spanning many documents)
        response_agent  -> answer, citations, messages
        memory_agent    -> summary, summarized_count
    "messages" keeps the conversation. Its add_messages reducer APPENDS new messages instead of
@@ -40,14 +41,16 @@ class AgentContext:
     session_id: str
 
 
-Intent = Literal["knowledge_question", "conversational", "out_of_scope"]
+Intent = Literal["knowledge_question", "research_question", "conversational", "out_of_scope"]
 
 
 class SupervisorDecision(BaseModel):
     """What the supervisor LLM returns (structured output). Field descriptions guide the LLM."""
 
     intent: Intent = Field(
-        description="knowledge_question: answerable from the bank's internal documents. "
+        description="knowledge_question: answerable from a few passages of the bank's internal documents. "
+        "research_question: needs many documents read and combined, e.g. summarise, compare, list all, "
+        "trends or patterns across incidents, policies or a period. "
         "conversational: greetings, thanks, or questions about what the assistant can do. "
         "out_of_scope: unrelated to the bank's work, or a harmful request."
     )
@@ -104,6 +107,27 @@ class RetrievalReport(BaseModel):
     error: str | None = None  # set when search was not possible at all
 
 
+class ResearchReport(BaseModel):
+    """What the research agent (RLM) did, for the response agent, the activity panel and traces."""
+
+    documents_available: int = 0  # documents this role may read
+    documents_considered: int = 0  # shown to the planner (after type/date narrowing)
+    selected: list[str] = Field(default_factory=list)  # doc IDs the planner chose to read
+    read: list[str] = Field(default_factory=list)  # doc IDs whose notes reached the answer
+    failed: list[str] = Field(default_factory=list)  # doc IDs that could not be read (e.g. LLM limit)
+    aspects: list[str] = Field(default_factory=list)  # what was extracted from each document
+    planned_by: Literal["llm", "fallback"] = "llm"
+    llm_calls: int = 0
+    max_depth_reached: int = 0  # 0 = no splitting or condensing was needed
+    condensed: bool = False
+    unmatched_citations: list[str] = Field(default_factory=list)  # in the notes, matching no section read
+    notes: str = ""  # the cited notes the answer is written from
+
+    @property
+    def partial(self) -> bool:
+        return bool(self.failed)
+
+
 class Citation(BaseModel):
     doc_id: str
     section: str
@@ -117,6 +141,7 @@ class AgentState(TypedDict, total=False):
     plan: QueryPlan | None
     retrieved: list[RetrievedChunk]
     retrieval: RetrievalReport | None
+    research: ResearchReport | None
     answer: str
     citations: list[Citation]
     # Long-term memory: what is known about this user, and what to remember from this turn.
@@ -138,6 +163,7 @@ def new_turn(question: str) -> dict:
         "plan": None,
         "retrieved": [],
         "retrieval": None,
+        "research": None,
         "answer": "",
         "citations": [],
         "memories": [],

@@ -9,6 +9,8 @@ How the answer is produced depends on the situation:
 | search unavailable                | fixed "temporarily unavailable" message    | no          |
 | no relevant sources found         | fixed "couldn't find this" message         | no          |
 | relevant sources found            | answer from the sources, with citations    | yes         |
+| research: notes from many docs    | answer from the notes, with coverage line  | yes         |
+| research: nothing could be read   | fixed "temporarily unavailable" message    | no          |
 | LLM fails                         | fixed "temporarily unavailable" message    | (failed)    |
 
 Fixed messages are used whenever there is no evidence to answer from: if the LLM is never
@@ -26,9 +28,11 @@ from app.agents.prompts import (
     LLM_UNAVAILABLE_MESSAGE,
     NOT_FOUND_MESSAGE,
     OUT_OF_SCOPE_MESSAGE,
+    RESEARCH_RESPONSE_PROMPT,
     RESPONSE_PROMPT,
     SEARCH_UNAVAILABLE_MESSAGE,
     format_sources,
+    research_coverage,
     today,
     user_context,
 )
@@ -59,8 +63,17 @@ def make_response_node(llm: Runnable, settings: Settings):
 
         if plan is None or plan.intent == "out_of_scope":
             return _fixed_answer(OUT_OF_SCOPE_MESSAGE, "out_of_scope")
+        research = state.get("research")
         if plan.intent == "conversational":
             system = CONVERSATIONAL_PROMPT.format(user_context=background)
+        elif research is not None:
+            if research.selected and not research.read:  # every reading call failed
+                return _fixed_answer(LLM_UNAVAILABLE_MESSAGE, "llm_unavailable")
+            if not research.notes:  # nothing chosen, or nothing relevant in what was read
+                return _fixed_answer(NOT_FOUND_MESSAGE, "no_relevant_sources")
+            system = RESEARCH_RESPONSE_PROMPT.format(
+                today=today(), user_context=background, coverage=research_coverage(research, chunks), notes=research.notes
+            )
         elif retrieval is not None and retrieval.error:
             return _fixed_answer(SEARCH_UNAVAILABLE_MESSAGE, "search_unavailable")
         elif not chunks:

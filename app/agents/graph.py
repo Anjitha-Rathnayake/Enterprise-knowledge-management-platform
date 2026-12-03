@@ -1,16 +1,18 @@
 """The agent graph: how the agents are connected.
 
-    START -> supervisor --knowledge_question--> retrieval_agent -> response_agent -> memory_agent -> END
-                  |                                                    ^
-                  +----------conversational / out_of_scope-------------+
+    START -> supervisor --knowledge_question--> retrieval_agent --> response_agent -> memory_agent -> END
+                  |  |                                                   ^ ^
+                  |  +--research_question--> research_agent (RLM) -------+ |
+                  +-------------conversational / out_of_scope--------------+
 
 Memory (see app/memory/):
 - the checkpointer keeps each conversation's state between turns and restarts,
 - the store keeps each user's long-term memories and conversation list; nodes reach it as
   runtime.store.
 
-Later steps add the research agent (RLM), the tool executor (MCP and analysis tools),
-the validator and human approval as more nodes and edges here.
+The research agent handles questions that span many documents (summarise, compare, list
+all); see app/rlm/. Later steps add the tool executor (MCP and analysis tools), the validator
+and human approval as more nodes and edges here.
 
 Dependencies (LLMs, search tool, settings) are created once and passed into the node
 factories. This keeps nodes easy to test (pass fakes) and avoids global state.
@@ -30,18 +32,26 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.store.base import BaseStore
 
 from app.agents.nodes.memory import make_memory_node
+from app.agents.nodes.research import make_research_node
 from app.agents.nodes.response import make_response_node
 from app.agents.nodes.retrieval import make_retrieval_node
 from app.agents.nodes.supervisor import make_supervisor_node
 from app.agents.state import AgentContext, AgentState, SupervisorDecision
 from app.core.config import Settings
+from app.core.logging import get_logger
+from app.ingestion.loaders import DocumentLoadError
 from app.llm.client import build_llm
 from app.retrieval.hybrid import build_hybrid_retriever
 from app.retrieval.vector_store import create_pinecone_client
+from app.rlm.explorer import DocumentLibrary
+from app.rlm.planner import ResearchPlan
 from app.tools.knowledge_search import make_knowledge_search_tool
+
+log = get_logger(__name__)
 
 SUPERVISOR = "supervisor"
 RETRIEVAL = "retrieval_agent"
+RESEARCH = "research_agent"
 RESPONSE = "response_agent"
 MEMORY = "memory_agent"
 
@@ -51,8 +61,20 @@ class AgentDependencies:
     settings: Settings
     supervisor_llm: Runnable  # returns a SupervisorDecision object
     response_llm: Runnable  # streams text
-    summary_llm: Runnable  # smaller model, summarises older turns
+    small_llm: Runnable  # smaller, faster model: conversation summaries and research reading
+    research_planner_llm: Runnable  # returns a ResearchPlan object
     knowledge_search: BaseTool
+    library: DocumentLibrary  # whole documents for the research agent (empty: research is off)
+
+
+def load_library(settings: Settings) -> DocumentLibrary:
+    """The documents for the research agent. If they cannot be loaded, research is switched
+    off (research questions go to the retrieval agent instead), and the API still starts."""
+    try:
+        return DocumentLibrary.from_folder(settings.documents_dir)
+    except DocumentLoadError as exc:
+        log.warning("research_library_unavailable", error=str(exc)[:300])
+        return DocumentLibrary([])
 
 
 @asynccontextmanager
@@ -64,8 +86,10 @@ async def open_agent_dependencies(settings: Settings) -> AsyncIterator[AgentDepe
             settings=settings,
             supervisor_llm=build_llm(settings, structured_output=SupervisorDecision),
             response_llm=build_llm(settings, streaming=True),
-            summary_llm=build_llm(settings, primary_model=settings.llm_fallback_model),
+            small_llm=build_llm(settings, primary_model=settings.llm_fallback_model),
+            research_planner_llm=build_llm(settings, structured_output=ResearchPlan),
             knowledge_search=make_knowledge_search_tool(retriever),
+            library=load_library(settings),
         )
 
 
@@ -74,6 +98,7 @@ async def open_agent_dependencies(settings: Settings) -> AsyncIterator[AgentDepe
 CHECKPOINT_TYPES = [
     ("app.agents.state", "QueryPlan"),
     ("app.agents.state", "RetrievalReport"),
+    ("app.agents.state", "ResearchReport"),
     ("app.agents.state", "Citation"),
     ("app.retrieval.models", "RetrievedChunk"),
 ]
@@ -89,10 +114,14 @@ def create_memory_checkpointer() -> InMemorySaver:
     return InMemorySaver(serde=checkpoint_serializer())
 
 
-def route_after_supervisor(state: AgentState) -> str:
+def route_after_supervisor(state: AgentState, research_available: bool = True) -> str:
     """Routing is decided in code from the supervisor's intent, not by the LLM."""
     plan = state.get("plan")
-    return RETRIEVAL if plan is not None and plan.intent == "knowledge_question" else RESPONSE
+    if plan is None:
+        return RESPONSE
+    if plan.intent == "research_question":
+        return RESEARCH if research_available else RETRIEVAL  # top passages beat no answer
+    return RETRIEVAL if plan.intent == "knowledge_question" else RESPONSE
 
 
 def build_graph(
@@ -102,12 +131,17 @@ def build_graph(
 
     graph.add_node(SUPERVISOR, make_supervisor_node(deps.supervisor_llm, deps.settings))
     graph.add_node(RETRIEVAL, make_retrieval_node(deps.knowledge_search, deps.settings))
+    graph.add_node(RESEARCH, make_research_node(deps.research_planner_llm, deps.small_llm, deps.library, deps.settings))
     graph.add_node(RESPONSE, make_response_node(deps.response_llm, deps.settings))
-    graph.add_node(MEMORY, make_memory_node(deps.summary_llm, deps.settings))
+    graph.add_node(MEMORY, make_memory_node(deps.small_llm, deps.settings))
 
+    research_available = len(deps.library) > 0
     graph.add_edge(START, SUPERVISOR)
-    graph.add_conditional_edges(SUPERVISOR, route_after_supervisor, [RETRIEVAL, RESPONSE])
+    graph.add_conditional_edges(
+        SUPERVISOR, lambda state: route_after_supervisor(state, research_available), [RETRIEVAL, RESEARCH, RESPONSE]
+    )
     graph.add_edge(RETRIEVAL, RESPONSE)
+    graph.add_edge(RESEARCH, RESPONSE)
     graph.add_edge(RESPONSE, MEMORY)
     graph.add_edge(MEMORY, END)
 

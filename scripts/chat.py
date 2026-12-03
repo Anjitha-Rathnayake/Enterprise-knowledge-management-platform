@@ -53,6 +53,18 @@ def describe(event: dict) -> str:
         extra = f" model={event.get('model')}" if event.get("model") else f" ({event.get('reason')})"
         unverified = event.get("unverified_citations")
         return f"[{node}] answer done{extra}" + (f"  UNVERIFIED citations: {unverified}" if unverified else "")
+    if kind == "research_plan":
+        docs = ", ".join(d["doc_id"] for d in event["documents"])
+        return f"[{node}] research plan ({event['planned_by']}): {docs}\n      extract: {event['aspects']}"
+    if kind == "research_split":
+        return f"[{node}] split at depth {event['depth']}: {event['halves']}"
+    if kind == "research_batch":
+        return f"[{node}] {event['status']} at depth {event['depth']}: {event['documents']}"
+    if kind == "research_condense":
+        return f"[{node}] condensed notes {event['chars_before']} -> {event['chars_after']} chars"
+    if kind == "research_done":
+        return (f"[{node}] read {len(event['read'])}/{len(event['selected'])} documents, "
+                f"{event['llm_calls']} LLM calls, depth {event['max_depth']}, failed {event['failed']}")
     if kind == "memory_recalled":
         return f"[{node}] recalled about you: {event['memories']}"
     if kind == "memory_done":

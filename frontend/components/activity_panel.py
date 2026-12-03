@@ -1,5 +1,5 @@
-"""Live view of what the agents are doing: active node, plan, tool calls, retrieval, memory
-and citation checks.
+"""Live view of what the agents are doing: active node, plan, tool calls, retrieval, research,
+memory and citation checks.
 
 The panel is redrawn from a TurnState each time an agent event arrives, so it is live while
 the answer streams, and the same drawing code shows earlier turns afterwards.
@@ -16,6 +16,7 @@ from frontend.turn import PIPELINE, TurnState
 STATUS_ICONS = {"waiting": "⚪", "running": "⏳", "done": "✅", "skipped": "⏭️"}
 INTENT_LABELS = {
     "knowledge_question": "Knowledge question (search the documents)",
+    "research_question": "Research question (read and combine many documents)",
     "conversational": "Conversational (no search needed)",
     "out_of_scope": "Out of scope (politely declined)",
 }
@@ -37,6 +38,22 @@ def describe(event: dict[str, Any]) -> str:
         return f"Retry: {event.get('reason')}"
     if kind == "retrieval_done":
         return f"Retrieval {event.get('status')}: kept {len(event.get('sources', []))} of {event.get('candidates')} candidates"
+    if kind == "research_plan":
+        return (f"Research plan ({event.get('planned_by')}): read {len(event.get('documents', []))} of "
+                f"{event.get('considered')} catalog entries; extract: {', '.join(event.get('aspects', []))}")
+    if kind == "research_split":
+        halves = " | ".join(", ".join(half) for half in event.get("halves", []))
+        return f"Batch of {event.get('chars')} characters is over the {event.get('limit')} limit: split in half ({halves})"
+    if kind == "research_batch":
+        documents = ", ".join(event.get("documents", []))
+        if event.get("status") == "failed":
+            return f"⚠️ Could not read (depth {event.get('depth')}): {documents}"
+        return f"Read (depth {event.get('depth')}): {documents} → {event.get('chars_out')} characters of notes"
+    if kind == "research_condense":
+        return f"Condensed notes (depth {event.get('depth')}): {event.get('chars_before')} → {event.get('chars_after')} characters"
+    if kind == "research_done":
+        return (f"Research done: read {len(event.get('read', []))} of {len(event.get('selected', []))} chosen documents "
+                f"in {event.get('llm_calls')} LLM calls, depth {event.get('max_depth')}")
     if kind == "response_done":
         if event.get("mode") == "fixed_message":
             return f"Fixed answer ({str(event.get('reason', '')).replace('_', ' ')})"
@@ -118,6 +135,40 @@ def render_retrieval(turn: TurnState) -> None:
             rows = turn.sources or done.get("sources", [])
             if rows:
                 st.dataframe(score_table(rows), hide_index=True, width="stretch")
+
+
+def render_research(turn: TurnState) -> None:
+    plan = turn.last("research_plan")
+    done = turn.last("research_done")
+    if not plan and not done:
+        return
+    with st.container(border=True):
+        st.markdown("**🔬 Research agent (RLM)**")
+        if plan:
+            st.markdown(
+                f"Catalog: **{plan.get('available')}** documents you may read · "
+                f"**{plan.get('considered')}** shown to the planner (titles and dates only)"
+            )
+            st.markdown("Extract from each: " + ", ".join(f"`{a}`" for a in plan.get("aspects", [])))
+            st.caption(f"Why: {plan.get('reasoning', '')}  ·  planned by {plan.get('planned_by')}")
+        for event in turn.activity:
+            if event.get("type") in {"research_split", "research_batch", "research_condense"}:
+                st.markdown(f"- {describe(event)}")
+        if done:
+            read, failed = done.get("read", []), set(done.get("failed", []))
+            titles = {d["doc_id"]: d for d in (plan or {}).get("documents", [])}
+            rows = [
+                {"Document": doc_id, "Title": titles.get(doc_id, {}).get("title", ""),
+                 "Date": titles.get(doc_id, {}).get("date", ""),
+                 "Read": "❌ failed" if doc_id in failed else ("✅" if doc_id in read else "–")}
+                for doc_id in done.get("selected", [])
+            ]
+            if rows:
+                st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            st.markdown(
+                f"Read **{len(read)} of {len(done.get('selected', []))}** · {done.get('llm_calls')} LLM calls · "
+                f"recursion depth {done.get('max_depth')}" + (" · notes condensed" if done.get("condensed") else "")
+            )
 
 
 def score_table(sources: list[dict[str, Any]]) -> pd.DataFrame:
@@ -231,6 +282,7 @@ def render_activity_panel(turn: TurnState | None, turns_in_session: int) -> None
         st.error(turn.error.get("message", "Something went wrong."), icon="🚫")
     render_plan(turn)
     render_retrieval(turn)
+    render_research(turn)
     render_response(turn)
     render_memory(turn, turns_in_session)
     render_timeline(turn)

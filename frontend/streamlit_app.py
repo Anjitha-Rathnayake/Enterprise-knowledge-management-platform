@@ -51,6 +51,7 @@ EXAMPLE_QUESTIONS = [
     "How many days of annual leave do staff get?",
     "What caused INC-2026-014 and what are the corrective actions?",
     "What is the runbook for a failed card payment batch?",
+    "Summarise the payment outages in 2026 and what they had in common.",
 ]
 
 st.set_page_config(page_title="Northwind Knowledge Assistant", page_icon="🏦", layout="wide")

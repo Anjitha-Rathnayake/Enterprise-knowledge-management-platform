@@ -12,7 +12,7 @@ Events) and by the terminal chat. So both show exactly the same thing.
     activity        {type, node, time, ...}     an agent event
     node_completed  {node}                       a graph node finished
     token           {text}                       a piece of the answer
-    final           {answer, citations, sources, intent, retrieval}
+    final           {answer, citations, sources, intent, retrieval, research}
 """
 
 from collections.abc import AsyncIterator
@@ -102,6 +102,8 @@ def final_payload(state: dict[str, Any], session_id: str) -> dict[str, Any]:
             for chunk in state.get("retrieved", [])
         ],
         "retrieval": retrieval.model_dump() if retrieval else None,
+        # For research questions: what was planned, read and failed (the notes stay server-side).
+        "research": research.model_dump(exclude={"notes"}) if (research := state.get("research")) else None,
     }
 
 

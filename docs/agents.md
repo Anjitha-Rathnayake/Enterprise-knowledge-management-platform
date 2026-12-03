@@ -3,18 +3,20 @@
 ## Graph (current)
 
 ```
-START ─► supervisor ──knowledge_question──► retrieval_agent ─► response_agent ─► memory_agent ─► END
-             │                                                      ▲
-             └──────────── conversational / out_of_scope ───────────┘
+START ─► supervisor ──knowledge_question──► retrieval_agent ──► response_agent ─► memory_agent ─► END
+           │  │                                                    ▲  ▲
+           │  └──research_question──► research_agent (RLM) ────────┘  │
+           └─────────────── conversational / out_of_scope ────────────┘
 ```
 
-Defined in `app/agents/graph.py`. Later steps add the research agent (RLM), the tool
-executor (MCP and analysis tools), the validator and a human-approval node.
+Defined in `app/agents/graph.py`. Later steps add the tool executor (MCP and analysis tools),
+the validator and a human-approval node.
 
 | Agent | Job | LLM? | File |
 |---|---|---|---|
 | **Supervisor** | Intent, task decomposition (1–3 search queries), filters, routing | Yes (structured output) | `nodes/supervisor.py` |
 | **Retrieval agent** | Runs the searches through the `knowledge_search` tool, picks the evidence, retries without filters if needed | No | `nodes/retrieval.py` |
+| **Research agent (RLM)** | For questions spanning many documents: explores a catalog, plans what to read, reads whole documents in recursive batches, condenses the notes. See [rlm.md](rlm.md) | Yes: planner (main model), readers (smaller model) | `nodes/research.py`, `app/rlm/` |
 | **Response agent** | Writes the cited answer, or a fixed message when there is no evidence | Yes, only when there is evidence | `nodes/response.py` |
 | **Memory agent** | Saves safe long-term memories, records the conversation, updates the running summary. See [memory.md](memory.md) | Only for the summary (smaller model) | `nodes/memory.py` |
 
@@ -31,6 +33,7 @@ There are two channels (`app/agents/state.py`):
   |---|---|
   | `plan` (`QueryPlan`) | supervisor |
   | `retrieved`, `retrieval` (`RetrievalReport`) | retrieval agent |
+  | `retrieved`, `retrieval`, `research` (`ResearchReport`) | research agent |
   | `answer`, `citations`, `messages` | response agent |
 
   `messages` uses LangGraph's `add_messages` reducer, which **appends**. It keeps the
@@ -80,6 +83,7 @@ Each agent contains its own failures, so one problem does not cascade:
 | One namespace fails | hybrid retriever | Results from the other namespaces (marked partial) |
 | All search fails | retrieval agent | "Search unavailable" message, no LLM call |
 | Response LLM fails (main and fallback) | response agent | "Temporarily unavailable" message |
+| Research: planner fails / a reading call fails / time runs out | research agent | Title-word plan / answer from the documents read, naming the others / answer from what was read so far. See [rlm.md](rlm.md) |
 | Access-control or programming error | not caught | Stops the run: never turned into "no results" |
 
 Each degradation is emitted as an activity event and visible in the trace.
@@ -87,15 +91,18 @@ Each degradation is emitted as an activity event and visible in the trace.
 ## Observability
 
 - **Activity events** (`app/observability/events.py`): `node_started`, `plan_ready`,
-  `tool_call`, `retrieval_retry`, `retrieval_done`, `response_done`, `degraded`. They are
+  `tool_call`, `retrieval_retry`, `retrieval_done`, `research_plan`, `research_split`,
+  `research_batch`, `research_condense`, `research_done`, `response_done`, `memory_recalled`,
+  `memory_done`, `degraded`. They are
   streamed on LangGraph's `custom` stream for the UI's activity panel.
 - **LangSmith:** one trace per question (`chat_turn`), with nested runs for each agent, LLM
   call, tool call and retrieval, tagged with user, role and session.
 
 ## Known limits (addressed in later steps)
 
-- Broad questions ("summarise all payment outages last year") get at most 8 sources from a
-  few searches, so coverage is incomplete. The **RLM research agent** handles these.
+- Broad questions ("summarise all payment outages last year") used to get at most 8 sources
+  from a few searches. The **research agent** now reads whole documents for these (6 of 6
+  payment incidents instead of 3; see [rlm.md](rlm.md)).
 - Citations are checked (does the cited document exist among the sources?), but the
   answer's claims are not yet checked against the source text. The **validator** adds this.
 
@@ -104,4 +111,5 @@ Each degradation is emitted as an activity event and visible in the trace.
 ```powershell
 python -m scripts.chat --role analyst
 python -m scripts.chat "What happened in INC-2026-014?" --role viewer
+python -m scripts.chat "Summarise the payment outages in 2026" --role analyst   # research agent
 ```
