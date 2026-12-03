@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 830" width="1280" height="830" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      .t  { font-size: 14px; font-weight: 600; fill: #0f172a; }
+      .s  { font-size: 11.5px; fill: #334155; }
+      .xs { font-size: 10.5px; fill: #475569; }
+      .h  { font-size: 15px; font-weight: 700; fill: #1e293b; }
+      .lbl{ font-size: 10.5px; fill: #475569; font-style: italic; }
+      .edge { stroke: #475569; stroke-width: 1.6; fill: none; }
+      .link { stroke: #94a3b8; stroke-width: 1.4; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="830" fill="#f8fafc"/>
+  <text x="640" y="40" text-anchor="middle" style="font-size:22px;font-weight:700;fill:#0f172a">Northwind Enterprise Knowledge Assistant: Architecture</text>
+
+  <!-- ============ Left column: user, UI, roles, legend ============ -->
+  <rect x="45" y="80" width="130" height="44" rx="22" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="110" y="107" text-anchor="middle" class="t">Employee</text>
+  <line x1="110" y1="124" x2="110" y2="176" class="edge" marker-end="url(#arrow)"/>
+
+  <rect x="30" y="180" width="160" height="150" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="110" y="206" text-anchor="middle" class="t">Streamlit UI</text>
+  <text x="110" y="232" text-anchor="middle" class="s">chat, streamed answer</text>
+  <text x="110" y="252" text-anchor="middle" class="s">live agent activity</text>
+  <text x="110" y="272" text-anchor="middle" class="s">citations ✓/✗, scores</text>
+  <text x="110" y="292" text-anchor="middle" class="s">conversations, memory</text>
+  <text x="110" y="316" text-anchor="middle" class="xs">frontend/</text>
+
+  <line x1="192" y1="255" x2="248" y2="255" class="edge" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="220" y="245" text-anchor="middle" class="lbl">JWT</text>
+  <text x="220" y="272" text-anchor="middle" class="lbl">SSE</text>
+
+  <rect x="30" y="370" width="160" height="160" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="110" y="395" text-anchor="middle" class="t">Roles (RBAC)</text>
+  <text x="44" y="421" class="s"><tspan font-weight="600">viewer</tspan>: internal</text>
+  <text x="44" y="441" class="s"><tspan font-weight="600">analyst</tspan>: + confidential</text>
+  <text x="44" y="461" class="s"><tspan font-weight="600">admin</tspan>: + restricted</text>
+  <text x="44" y="489" class="xs">Enforced in code where data</text>
+  <text x="44" y="504" class="xs">is read: search namespaces,</text>
+  <text x="44" y="519" class="xs">research catalog, each tool</text>
+
+  <rect x="30" y="560" width="160" height="190" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="110" y="585" text-anchor="middle" class="t">Legend</text>
+  <rect x="44" y="600" width="16" height="16" rx="3" fill="#fef3c7" stroke="#d97706"/>
+  <text x="68" y="613" class="s">API and security</text>
+  <rect x="44" y="626" width="16" height="16" rx="3" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="68" y="639" class="s">Supervisor</text>
+  <rect x="44" y="652" width="16" height="16" rx="3" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="68" y="665" class="s">Specialist agents</text>
+  <rect x="44" y="678" width="16" height="16" rx="3" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="68" y="691" class="s">Answer pipeline</text>
+  <rect x="44" y="704" width="16" height="16" rx="3" fill="#f1f5f9" stroke="#64748b"/>
+  <text x="68" y="717" class="s">External services</text>
+  <line x1="44" y1="738" x2="60" y2="738" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="68" y="742" class="s">Tracing</text>
+
+  <!-- ============ FastAPI backend ============ -->
+  <rect x="250" y="70" width="620" height="720" rx="14" fill="#ffffff" stroke="#3b82f6" stroke-width="2"/>
+  <text x="268" y="96" class="h">FastAPI backend (async)</text>
+  <text x="852" y="96" text-anchor="end" class="xs">app/</text>
+
+  <!-- request pipeline -->
+  <g>
+    <rect x="270" y="112" width="130" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+    <text x="335" y="136" text-anchor="middle" class="t" style="font-size:13px">Request ID</text>
+    <text x="335" y="156" text-anchor="middle" class="xs">structured logs</text>
+    <rect x="420" y="112" width="130" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+    <text x="485" y="136" text-anchor="middle" class="t" style="font-size:13px">Auth (JWT)</text>
+    <text x="485" y="156" text-anchor="middle" class="xs">role from the token</text>
+    <rect x="570" y="112" width="130" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+    <text x="635" y="136" text-anchor="middle" class="t" style="font-size:13px">Rate limit</text>
+    <text x="635" y="156" text-anchor="middle" class="xs">token bucket, 429</text>
+    <rect x="720" y="112" width="130" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+    <text x="785" y="136" text-anchor="middle" class="t" style="font-size:13px">Input guardrails</text>
+    <text x="785" y="156" text-anchor="middle" class="xs">normalise, mask PIN/card</text>
+    <line x1="401" y1="141" x2="418" y2="141" class="edge" marker-end="url(#arrow)"/>
+    <line x1="551" y1="141" x2="568" y2="141" class="edge" marker-end="url(#arrow)"/>
+    <line x1="701" y1="141" x2="718" y2="141" class="edge" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- LangGraph -->
+  <rect x="268" y="188" width="584" height="586" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="284" y="212" class="h" style="font-size:14px">LangGraph agent graph</text>
+  <text x="284" y="230" class="xs">typed shared state · checkpointed</text>
+  <path d="M785,171 V200 H560 V243" class="edge" marker-end="url(#arrow)"/>
+
+  <rect x="470" y="245" width="180" height="62" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6"/>
+  <text x="560" y="270" text-anchor="middle" class="t">Supervisor</text>
+  <text x="560" y="290" text-anchor="middle" class="xs">injection check · intent · plan</text>
+
+  <!-- routes -->
+  <path d="M520,307 L375,368" class="edge" marker-end="url(#arrow)"/>
+  <path d="M560,307 L560,368" class="edge" marker-end="url(#arrow)"/>
+  <path d="M600,307 L745,368" class="edge" marker-end="url(#arrow)"/>
+  <text x="412" y="332" class="lbl">knowledge</text>
+  <text x="566" y="345" class="lbl">research</text>
+  <text x="688" y="332" class="lbl">tool</text>
+
+  <!-- fixed-answer bypass -->
+  <path d="M650,262 H840 V520 H652" class="edge" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="745" y="255" text-anchor="middle" class="lbl">fixed answer, no LLM</text>
+
+  <rect x="285" y="370" width="170" height="86" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="370" y="394" text-anchor="middle" class="t">Retrieval agent</text>
+  <text x="370" y="414" text-anchor="middle" class="xs">knowledge_search tool</text>
+  <text x="370" y="430" text-anchor="middle" class="xs">hybrid search, 1 retry</text>
+  <text x="370" y="446" text-anchor="middle" class="xs">drops injected passages</text>
+
+  <rect x="475" y="370" width="170" height="86" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="560" y="394" text-anchor="middle" class="t">Research agent (RLM)</text>
+  <text x="560" y="414" text-anchor="middle" class="xs">plan → read in batches</text>
+  <text x="560" y="430" text-anchor="middle" class="xs">split in half if too big</text>
+  <text x="560" y="446" text-anchor="middle" class="xs">condense notes recursively</text>
+
+  <rect x="665" y="370" width="170" height="86" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="750" y="394" text-anchor="middle" class="t">Tool agent</text>
+  <text x="750" y="414" text-anchor="middle" class="xs">ReAct: ≤ 2 rounds, 3 calls</text>
+  <text x="750" y="430" text-anchor="middle" class="xs">MCP tools + Python analysis</text>
+  <text x="750" y="446" text-anchor="middle" class="xs">role checked in each tool</text>
+
+  <path d="M370,457 L520,496" class="edge" marker-end="url(#arrow)"/>
+  <path d="M560,457 L560,496" class="edge" marker-end="url(#arrow)"/>
+  <path d="M750,457 L600,496" class="edge" marker-end="url(#arrow)"/>
+
+  <rect x="470" y="498" width="180" height="56" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="560" y="522" text-anchor="middle" class="t">Response agent</text>
+  <text x="560" y="541" text-anchor="middle" class="xs">cited answer, streamed</text>
+
+  <line x1="560" y1="555" x2="560" y2="582" class="edge" marker-end="url(#arrow)"/>
+  <rect x="470" y="584" width="180" height="56" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="560" y="608" text-anchor="middle" class="t">Validator</text>
+  <text x="560" y="627" text-anchor="middle" class="xs">citations · figures · leaks · brand</text>
+
+  <line x1="560" y1="641" x2="560" y2="668" class="edge" marker-end="url(#arrow)"/>
+  <rect x="470" y="670" width="180" height="56" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="560" y="694" text-anchor="middle" class="t">Memory agent</text>
+  <text x="560" y="713" text-anchor="middle" class="xs">summary · safe user facts</text>
+
+  <line x1="560" y1="727" x2="560" y2="752" class="edge" marker-end="url(#arrow)"/>
+  <text x="560" y="766" text-anchor="middle" class="s" font-weight="600">final answer + sources → UI</text>
+
+  <text x="300" y="610" class="xs">Every node emits</text>
+  <text x="300" y="625" class="xs">activity events,</text>
+  <text x="300" y="640" class="xs">streamed live to</text>
+  <text x="300" y="655" class="xs">the activity panel</text>
+
+  <!-- ============ External services ============ -->
+  <g>
+    <rect x="910" y="100" width="340" height="82" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <text x="926" y="125" class="t">Groq LLMs</text>
+    <text x="926" y="146" class="s">gpt-oss-120b: plan, answer, choose tools</text>
+    <text x="926" y="166" class="s">gpt-oss-20b: fallback, RLM reading, summaries</text>
+
+    <rect x="910" y="200" width="340" height="82" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <text x="926" y="225" class="t">Pinecone hybrid index</text>
+    <text x="926" y="246" class="s">dense llama-text-embed-v2 + BM25 sparse</text>
+    <text x="926" y="266" class="s">one namespace per access level</text>
+
+    <rect x="910" y="300" width="340" height="82" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <text x="926" y="325" class="t">MCP server (stdio)</text>
+    <text x="926" y="346" class="s">service status · employee directory · incidents</text>
+    <text x="926" y="366" class="s">dummy enterprise data, read-only</text>
+
+    <rect x="910" y="400" width="340" height="62" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <text x="926" y="425" class="t">Document library</text>
+    <text x="926" y="446" class="s">70 mock bank documents (RLM, analysis)</text>
+
+    <rect x="910" y="480" width="340" height="82" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <text x="926" y="505" class="t">SQLite</text>
+    <text x="926" y="526" class="s">conversations (LangGraph checkpointer)</text>
+    <text x="926" y="546" class="s">long-term user facts (LangGraph store)</text>
+
+    <rect x="910" y="690" width="340" height="82" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="926" y="715" class="t">LangSmith</text>
+    <text x="926" y="736" class="s">one trace per question: nodes, LLM calls,</text>
+    <text x="926" y="756" class="s">tool calls, retrieval scores · user, role, session</text>
+  </g>
+
+  <!-- links from the backend to services -->
+  <line x1="872" y1="141" x2="908" y2="141" class="link" marker-start="url(#arrowGrey)" marker-end="url(#arrowGrey)"/>
+  <line x1="872" y1="241" x2="908" y2="241" class="link" marker-start="url(#arrowGrey)" marker-end="url(#arrowGrey)"/>
+  <line x1="872" y1="341" x2="908" y2="341" class="link" marker-start="url(#arrowGrey)" marker-end="url(#arrowGrey)"/>
+  <line x1="872" y1="431" x2="908" y2="431" class="link" marker-start="url(#arrowGrey)" marker-end="url(#arrowGrey)"/>
+  <line x1="872" y1="521" x2="908" y2="521" class="link" marker-start="url(#arrowGrey)" marker-end="url(#arrowGrey)"/>
+  <line x1="872" y1="731" x2="908" y2="731" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrowGrey)"/>
+
+  <text x="640" y="815" text-anchor="middle" class="xs">Every failure degrades to a smaller true answer (fallback model, partial results, fixed message) · see docs/error_handling.md</text>
+</svg>

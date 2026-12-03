@@ -5,20 +5,49 @@ An AI assistant that answers employee questions from a bank's internal documents
 It uses LangGraph agents, hybrid search on Pinecone, recursive document analysis (RLM),
 role-based access control and LangSmith tracing.
 
+**[Architecture and agent graph](docs/architecture.md)** ·
+[Demo video](#demo) · [Assumptions and trade-offs](docs/assumptions_and_tradeoffs.md)
+
+![Architecture](docs/architecture.svg)
+
+## Requirements map
+
+| Requirement | Where | Docs |
+|---|---|---|
+| UI with real-time agent activity | [frontend/](frontend/) | [Run the chat UI](#run-the-chat-ui) |
+| Async FastAPI, exception handling, structured logs | [app/api/](app/api/), [app/core/](app/core/) | [error_handling.md](docs/error_handling.md) |
+| LangGraph multi-agent (supervisor, retrieval, research, response + tool, validator, memory) | [app/agents/](app/agents/) | [agents.md](docs/agents.md) |
+| RLM: planning, recursive reading, aggregation, limits | [app/rlm/](app/rlm/) | [rlm.md](docs/rlm.md) |
+| Pinecone hybrid search, namespaces, metadata, source attribution | [app/retrieval/](app/retrieval/) | [retrieval.md](docs/retrieval.md) |
+| Short-term and long-term memory | [app/memory/](app/memory/) | [memory.md](docs/memory.md) |
+| Tools: knowledge search, MCP, Python analysis | [app/tools/](app/tools/), [mcp_server/](mcp_server/) | [tools.md](docs/tools.md) |
+| LLM selection and fallback | [app/llm/](app/llm/) | [model_selection.md](docs/model_selection.md) |
+| LangSmith tracing | [app/observability/](app/observability/) | [observability.md](docs/observability.md) |
+| Prompt injection, input validation, guardrails, brand | [app/security/](app/security/) | [security.md](docs/security.md) |
+| Authentication and roles (Option A) | [app/auth/](app/auth/) | [security.md](docs/security.md) |
+| Rate limiting (token bucket) | [app/core/rate_limit.py](app/core/rate_limit.py) | [security.md](docs/security.md) |
+| Error handling: LLM, vector DB, MCP, timeouts, invalid requests | throughout | [error_handling.md](docs/error_handling.md) |
+| Bonus: multi-agent collaboration, long-term memory | as above | [assumptions_and_tradeoffs.md](docs/assumptions_and_tradeoffs.md) |
+
+## Demo
+
+Demo video (about 45 minutes, includes LangSmith traces and the assumptions and trade-offs):
+**VIDEO_LINK_HERE**
+
 ## Project structure
 
 ```
 ├── app/                    FastAPI backend
 │   ├── main.py             App entry point
-│   ├── api/                HTTP routes (chat streaming, auth, admin, feedback, health)
+│   ├── api/                HTTP routes (chat streaming, auth, memory, admin, health)
 │   ├── core/               Settings, structured logging, exceptions
 │   ├── auth/               Demo users, tokens, role permissions (RBAC)
 │   ├── security/           Input cleaning, masking, prompt injection checks, answer guardrails
 │   ├── agents/             LangGraph graph, shared state, prompts
 │   │   └── nodes/          Supervisor, retrieval, research, tool executor,
-│   │                       human approval, validator, response
+│   │                       response, validator, memory
 │   ├── rlm/                Recursive Language Model engine
-│   ├── retrieval/          Embeddings, BM25, Pinecone, hybrid scoring, reranking
+│   ├── retrieval/          Embeddings, BM25, Pinecone, hybrid scoring
 │   ├── ingestion/          Load, chunk and index documents
 │   ├── memory/             Session and long-term memory
 │   ├── tools/              Knowledge search, Python analysis, MCP client
@@ -30,7 +59,6 @@ role-based access control and LangSmith tracing.
 ├── scripts/                Generate mock documents, index them into Pinecone
 ├── tests/                  Unit, integration, security and evaluation tests
 ├── docs/                   Architecture, design decisions, assumptions and trade-offs
-├── docker/                 Dockerfiles
 ├── references/             Assignment brief (local only, not committed)
 ├── .env.example            Settings template
 └── requirements.txt        Python packages
