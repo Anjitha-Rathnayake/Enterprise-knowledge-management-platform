@@ -1,0 +1,71 @@
+section,doc_id,title,document_type,department,access_level,created_date
+incidents,INC-2025-112-RCA,Internet Banking Login Failures - Root Cause Analysis,incident_report,it_ops,confidential,2025-12-09
+incidents,INC-2026-003-RCA,Year-End Batch Delay - Root Cause Analysis,incident_report,it_ops,confidential,2026-01-02
+incidents,INC-2026-006-SUM,Inter-Bank Fund Transfer Failures - Incident Summary,incident_report,payments,internal,2026-01-20
+incidents,INC-2026-008-RCA,Inter-Bank Fund Transfer Failures - Root Cause Analysis,incident_report,payments,confidential,2026-01-22
+incidents,INC-2026-011-RCA,QR Payment Outage - Root Cause Analysis,incident_report,payments,confidential,2026-02-15
+incidents,INC-2026-012-SEC,Phishing Campaign Targeting Customers,incident_report,security,restricted,2026-02-26
+incidents,INC-2026-014-RCA,Payment Gateway Outage - Root Cause Analysis,incident_report,payments,confidential,2026-09-15
+incidents,INC-2026-014-SEC,Payment Gateway Outage - Security Annex,incident_report,security,restricted,2026-09-16
+incidents,INC-2026-014-SUM,Payment Gateway Outage - Incident Summary,incident_report,payments,internal,2026-09-14
+incidents,INC-2026-016-SUM,Credit Card Statement Delay - Incident Summary,incident_report,retail_products,internal,2026-03-10
+incidents,INC-2026-018-SUM,Email Notification Outage - Incident Summary,incident_report,it_ops,internal,2026-04-02
+incidents,INC-2026-019-RCA,Salary Payment Batch Failure - Root Cause Analysis,incident_report,payments,confidential,2026-04-26
+incidents,INC-2026-021,Mobile App Login Slowness,incident_report,it_ops,internal,2026-10-03
+incidents,INC-2026-023-SEC,Unauthorized Access Attempt on Admin Portal,incident_report,security,restricted,2026-05-19
+incidents,INC-2026-025-RCA,POS Authorization Slowness - Root Cause Analysis,incident_report,payments,confidential,2026-07-01
+incidents,INC-2026-027-RCA,ATM Network Outage - Root Cause Analysis,incident_report,it_ops,confidential,2026-10-22
+incidents,INC-2026-029-SUM,Mobile App Crash After Release - Incident Summary,incident_report,it_ops,internal,2026-07-15
+incidents,INC-2026-031-RCA,Data Centre Cooling Failure - Root Cause Analysis,incident_report,it_ops,confidential,2026-08-10
+incidents,INC-2026-033-RCA,Card Authorization Timeouts - Root Cause Analysis,incident_report,payments,confidential,2026-11-10
+incidents,INC-2026-035-SEC,Customer Data Sent to Wrong Recipient,incident_report,risk_compliance,restricted,2026-11-19
+architecture,ARCH-API-007,Open Banking API Platform,architecture_doc,it_ops,internal,2026-06-05
+architecture,ARCH-CBS-002,Core Banking Integration Design,architecture_doc,it_ops,confidential,2026-04-12
+architecture,ARCH-DATA-008,Data Warehouse and Reporting Architecture,architecture_doc,it_ops,internal,2026-04-08
+architecture,ARCH-DR-006,Disaster Recovery Architecture,architecture_doc,it_ops,confidential,2026-05-22
+architecture,ARCH-FRD-010,Fraud Detection System Architecture,architecture_doc,risk_compliance,confidential,2026-07-20
+architecture,ARCH-IAM-009,Identity and Access Management Design,architecture_doc,security,restricted,2026-03-03
+architecture,ARCH-IB-001,Internet Banking Platform - High-Level Architecture,architecture_doc,it_ops,internal,2026-03-01
+architecture,ARCH-MOB-004,Mobile Banking App Architecture,architecture_doc,it_ops,internal,2026-02-10
+architecture,ARCH-PAY-005,Payment Gateway Architecture,architecture_doc,payments,confidential,2026-03-18
+architecture,ARCH-SEC-003,Key Management and HSM Design,architecture_doc,security,restricted,2026-02-20
+runbooks,RB-ATM-004,Runbook - ATM Switch Certificate Renewal,runbook,it_ops,confidential,2026-10-25
+runbooks,RB-BATCH-006,Runbook - End-of-Day Batch Recovery,runbook,it_ops,confidential,2026-01-10
+runbooks,RB-CERT-007,Runbook - TLS Certificate Renewal (General),runbook,it_ops,internal,2026-02-28
+runbooks,RB-CHG-009,Runbook - Standard Change Deployment Checklist,runbook,it_ops,internal,2026-10-01
+runbooks,RB-DB-003,Runbook - Production Database Break-Glass Access,runbook,security,restricted,2026-07-01
+runbooks,RB-DR-010,Runbook - Data Centre Failover,runbook,it_ops,confidential,2026-05-25
+runbooks,RB-INC-008,Runbook - Major Incident Management,runbook,it_ops,internal,2026-01-15
+runbooks,RB-KEY-012,Runbook - HSM Key Rotation,runbook,security,restricted,2026-08-12
+runbooks,RB-NOTIF-001,Runbook - Restart Customer Notification Service,runbook,it_ops,internal,2026-05-05
+runbooks,RB-OTP-005,Runbook - OTP Provider Failover,runbook,it_ops,internal,2026-10-05
+runbooks,RB-PAY-002,Runbook - Payment Switch Failover,runbook,payments,confidential,2026-06-18
+runbooks,RB-SEC-011,Runbook - Phishing Site Takedown,runbook,security,restricted,2026-03-05
+product_specs,PS-CC-002,Product Spec - Platinum Rewards Credit Card Pricing,product_spec,retail_products,confidential,2026-08-30
+product_specs,PS-CC-009,Product Spec - Credit Card Fraud Monitoring Rules,product_spec,risk_compliance,confidential,2026-09-05
+product_specs,PS-DIG-010,Product Roadmap - Digital Onboarding 2027,product_spec,retail_products,confidential,2026-11-01
+product_specs,PS-FD-003,Product Spec - Fixed Deposits,product_spec,retail_products,internal,2026-02-01
+product_specs,PS-HL-004,Product Spec - Home Loan,product_spec,retail_products,internal,2026-03-15
+product_specs,PS-MOB-006,Product Spec - QR Payments,product_spec,retail_products,internal,2026-01-25
+product_specs,PS-PL-005,Product Spec - Personal Loan Pricing Matrix,product_spec,retail_products,confidential,2026-04-20
+product_specs,PS-REM-008,Product Spec - Inward Remittances,product_spec,retail_products,internal,2026-06-12
+product_specs,PS-SAV-001,Product Spec - Smart Saver Account,product_spec,retail_products,internal,2026-01-15
+product_specs,PS-SME-007,Product Spec - SME Business Account,product_spec,retail_products,internal,2026-05-10
+policies,POL-AML-002,AML Investigation Procedure,policy,risk_compliance,restricted,2026-04-01
+policies,POL-BRC-010,Data Breach Response Policy,policy,risk_compliance,restricted,2026-06-01
+policies,POL-CHG-004,Change Management Policy,policy,it_ops,internal,2026-10-02
+policies,POL-CR-008,Credit Risk Assessment Guidelines,policy,risk_compliance,confidential,2026-03-20
+policies,POL-DATA-005,Data Classification Policy,policy,risk_compliance,internal,2026-02-12
+policies,POL-INC-007,Incident Severity and Escalation Policy,policy,it_ops,internal,2026-01-15
+policies,POL-IT-001,IT Acceptable Use Policy,policy,hr,internal,2026-01-05
+policies,POL-LEAVE-006,Leave Policy,policy,hr,internal,2026-01-03
+policies,POL-PWD-003,Password and Authentication Policy,policy,security,internal,2026-01-08
+policies,POL-VND-009,Third-Party Vendor Risk Policy,policy,risk_compliance,confidential,2026-08-25
+meeting_notes,MN-CAB-2026-11,Change Advisory Board - 12 November 2026,meeting_notes,it_ops,internal,2026-11-12
+meeting_notes,MN-OPS-2026-07,Monthly Operations Review - July 2026,meeting_notes,it_ops,confidential,2026-08-05
+meeting_notes,MN-OPS-2026-09,Monthly Operations Review - September 2026,meeting_notes,it_ops,confidential,2026-10-06
+meeting_notes,MN-OPS-2026-10,Monthly Operations Review - October 2026,meeting_notes,it_ops,confidential,2026-11-04
+meeting_notes,MN-PRD-2026-10,Product Committee - Platinum Card Launch,meeting_notes,retail_products,confidential,2026-10-15
+meeting_notes,MN-RISK-2026-Q3,Board Risk Committee Minutes - Q3 2026,meeting_notes,risk_compliance,restricted,2026-10-28
+meeting_notes,MN-TH-2026-Q2,Town Hall Summary - Q2 2026,meeting_notes,hr,internal,2026-07-08
+meeting_notes,MN-TH-2026-Q3,Town Hall Summary - Q3 2026,meeting_notes,hr,internal,2026-10-10
