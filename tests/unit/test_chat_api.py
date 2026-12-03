@@ -137,6 +137,7 @@ async def test_me_returns_user_and_role(client):
     response = await client.get("/chat/me", headers=ANALYST)
 
     assert response.json()["role"] == "analyst"
+    assert response.json()["access_levels"] == ["internal", "confidential"]
 
 
 def test_main_model_cannot_use_up_the_whole_chat_time():

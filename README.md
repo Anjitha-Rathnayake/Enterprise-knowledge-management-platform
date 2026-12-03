@@ -91,3 +91,26 @@ Streamed events, in order: `session` → `activity` (plan, tool calls, retrieval
 `token` (the answer, piece by piece) → `final` (answer, citations, sources with scores) → `done`.
 If something fails after streaming has started, an `error` event is sent before `done`.
 To continue a conversation, send the `session_id` from the `session` event with the next message.
+
+## Run the chat UI
+
+Start the API first (above), then in a second terminal:
+
+```powershell
+streamlit run frontend/streamlit_app.py     # opens http://localhost:8501
+```
+
+- **Left: chat.** The answer streams in word by word. Under each answer, *Sources* lists the
+  citations (✅ matches a retrieved document, ❌ does not) and every passage the agents read.
+- **Right: agent activity**, live while the agents work:
+  - which agent is running (`✅ Supervisor → ⏳ Retrieval agent → ⚪ Response agent`)
+  - the supervisor's plan: intent, search queries, filters and why
+  - each search tool call, with hybrid, meaning (dense) and keyword (BM25) scores per source
+  - the model that wrote the answer, how many citations were verified, the conversation memory
+  - warnings whenever the assistant fell back to a simpler behaviour
+  - a timeline of every event
+  With several turns, *Explain turn* shows the activity of an earlier answer.
+- **Sidebar:** pick a demo user to see how answers change by role, start a new conversation,
+  check the status of each service.
+
+The UI talks to the backend only through the API (`API_BASE_URL`, default `http://localhost:8000`).

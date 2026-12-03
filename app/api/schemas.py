@@ -93,3 +93,4 @@ class UserOut(BaseModel):
     display_name: str
     role: str
     department: str
+    access_levels: list[str] = Field(description="Document sensitivity levels this user may search")

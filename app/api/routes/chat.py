@@ -32,6 +32,7 @@ from app.agents.runner import load_history, run_chat_turn
 from app.agents.state import AgentContext
 from app.api.dependencies import AgentGraph, CurrentUser, SettingsDep
 from app.api.schemas import SESSION_ID_PATTERN, ChatRequest, ChatResponse, SessionHistory, UserOut
+from app.auth.rbac import allowed_access_levels
 from app.auth.users import User
 from app.core.exceptions import AppError, ChatTimeoutError, NotFoundError, error_details
 from app.core.logging import get_logger
@@ -97,4 +98,10 @@ async def get_session(session_id: SessionIdPath, user: CurrentUser, graph: Agent
 
 @router.get("/me", response_model=UserOut, summary="Who am I")
 async def me(user: CurrentUser) -> UserOut:
-    return UserOut(user_id=user.user_id, display_name=user.display_name, role=user.role.value, department=user.department)
+    return UserOut(
+        user_id=user.user_id,
+        display_name=user.display_name,
+        role=user.role.value,
+        department=user.department,
+        access_levels=[level.value for level in allowed_access_levels(user.role)],
+    )

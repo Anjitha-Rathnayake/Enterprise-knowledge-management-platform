@@ -1,0 +1,23 @@
+# Streamlit settings for the chat UI. Read when "streamlit run" starts from the project folder.
+
+[browser]
+# No usage statistics sent to Streamlit: nothing about a bank's internal tool leaves the network.
+gatherUsageStats = false
+
+[server]
+# Only reachable from this computer. In Docker this is overridden with
+# STREAMLIT_SERVER_ADDRESS=0.0.0.0 so the container can be reached.
+address = "localhost"
+port = 8501
+
+[client]
+# Hide Streamlit's developer menu items from bank staff.
+toolbarMode = "minimal"
+
+[theme]
+# Northwind Commercial Bank: navy and white, calm and readable.
+base = "light"
+primaryColor = "#0B3D91"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F5FA"
+textColor = "#1A2433"

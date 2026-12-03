@@ -1,1 +1,196 @@
-"""Live view of agent state, active node, tool calls, retrieval, memory and validation."""
+"""Live view of what the agents are doing: active node, plan, tool calls, retrieval, memory
+and citation checks.
+
+The panel is redrawn from a TurnState each time an agent event arrives, so it is live while
+the answer streams, and the same drawing code shows earlier turns afterwards.
+"""
+
+from datetime import datetime
+from typing import Any
+
+import pandas as pd
+import streamlit as st
+
+from frontend.turn import PIPELINE, TurnState
+
+STATUS_ICONS = {"waiting": "⚪", "running": "⏳", "done": "✅", "skipped": "⏭️"}
+INTENT_LABELS = {
+    "knowledge_question": "Knowledge question (search the documents)",
+    "conversational": "Conversational (no search needed)",
+    "out_of_scope": "Out of scope (politely declined)",
+}
+
+
+def describe(event: dict[str, Any]) -> str:
+    """One readable line per agent event, for the timeline."""
+    kind = event.get("type")
+    if kind == "node_started":
+        return event.get("description", "Started")
+    if kind == "plan_ready":
+        queries = ", ".join(f"“{q}”" for q in event.get("search_queries", [])) or "none"
+        return f"Plan ready ({event.get('planned_by')}): intent **{event.get('intent')}**, searches: {queries}"
+    if kind == "tool_call":
+        args = event.get("args", {})
+        extra = {k: v for k, v in args.items() if k != "query"}
+        return f"Tool `{event.get('tool')}` with query “{args.get('query', '')}”" + (f", filters {extra}" if extra else "")
+    if kind == "retrieval_retry":
+        return f"Retry: {event.get('reason')}"
+    if kind == "retrieval_done":
+        return f"Retrieval {event.get('status')}: kept {len(event.get('sources', []))} of {event.get('candidates')} candidates"
+    if kind == "response_done":
+        if event.get("mode") == "fixed_message":
+            return f"Fixed answer ({str(event.get('reason', '')).replace('_', ' ')})"
+        return f"Answer written by `{event.get('model')}`"
+    if kind == "degraded":
+        return f"⚠️ Degraded: {event.get('reason')}"
+    return str(kind)
+
+
+def _seconds_since(start: str, time: str) -> str:
+    try:
+        return f"{(datetime.fromisoformat(time) - datetime.fromisoformat(start)).total_seconds():5.2f}s"
+    except (TypeError, ValueError):
+        return ""
+
+
+def pipeline_markdown(turn: TurnState) -> str:
+    """The agents in order with their status, e.g. "✅ Supervisor → ⏳ Retrieval agent → ⚪ Response agent"."""
+    steps = " → ".join(f"{STATUS_ICONS[turn.node_status[node]]} {label}" for node, label in PIPELINE.items())
+    if turn.active_node:
+        state = f"Working: **{PIPELINE[turn.active_node]}**"
+    elif turn.finished:
+        state = "Stopped with an error" if turn.error else "Finished"
+    else:
+        state = "Starting…"
+    return f"{steps}  \n{state}"
+
+
+def render_pipeline(turn: TurnState) -> None:
+    st.markdown(pipeline_markdown(turn))
+
+
+def render_plan(turn: TurnState) -> None:
+    plan = turn.last("plan_ready")
+    if not plan:
+        return
+    with st.container(border=True):
+        st.markdown("**🧭 Supervisor plan**")
+        st.markdown(f"Intent: {INTENT_LABELS.get(plan.get('intent'), plan.get('intent'))}")
+        if plan.get("standalone_question") and plan["standalone_question"] != turn.question:
+            st.markdown(f"Understood as: _{plan['standalone_question']}_")
+        if plan.get("search_queries"):
+            st.markdown("Searches: " + ", ".join(f"`{q}`" for q in plan["search_queries"]))
+        if plan.get("filters"):
+            st.markdown(f"Filters: `{plan['filters']}`")
+        if plan.get("reference_ids"):
+            st.markdown("Reference IDs: " + ", ".join(f"`{i}`" for i in plan["reference_ids"]))
+        st.caption(f"Why: {plan.get('reasoning', '')}  ·  planned by {plan.get('planned_by')}")
+
+
+def render_retrieval(turn: TurnState) -> None:
+    calls = [event for event in turn.activity if event.get("type") == "tool_call"]
+    done = turn.last("retrieval_done")
+    if not calls and not done:
+        return
+    with st.container(border=True):
+        st.markdown("**🔎 Retrieval agent**")
+        for call in calls:
+            st.markdown(f"- {describe(call)}")
+        if done:
+            namespaces = ", ".join(done.get("namespaces", [])) or "none"
+            st.markdown(
+                f"Status **{done.get('status')}** · {done.get('candidates')} candidates · "
+                f"collections searched: {namespaces}"
+            )
+            # Final sources carry the dense and keyword parts of the score; while streaming,
+            # only the hybrid score from the retrieval event is known yet.
+            rows = turn.sources or done.get("sources", [])
+            if rows:
+                st.dataframe(score_table(rows), hide_index=True, width="stretch")
+
+
+def score_table(sources: list[dict[str, Any]]) -> pd.DataFrame:
+    columns = {"citation": "Source", "score": "Hybrid", "dense_score": "Meaning", "keyword_score": "Keyword"}
+    frame = pd.DataFrame(sources)
+    return frame[[c for c in columns if c in frame]].rename(columns=columns)
+
+
+def render_response(turn: TurnState) -> None:
+    response = turn.last("response_done")
+    if not response:
+        return
+    with st.container(border=True):
+        st.markdown("**✍️ Response agent**")
+        st.markdown(describe(response))
+        citations = turn.citations or response.get("citations", [])
+        if citations:
+            verified = sum(1 for c in citations if c.get("verified"))
+            st.markdown(f"Citation check: **{verified} of {len(citations)}** citations match a retrieved source")
+            for citation in citations:
+                if not citation.get("verified"):
+                    st.markdown(f"- ❌ `{citation['doc_id']}: {citation['section']}` was not among the sources")
+        elif response.get("mode") == "llm":
+            st.markdown("No citations in this answer.")
+
+
+def render_memory(turn: TurnState, turns_in_session: int) -> None:
+    with st.container(border=True):
+        st.markdown("**🧠 Memory**")
+        session = turn.session_id or "new"
+        st.markdown(f"Conversation `{session[:8]}…` · turn {turns_in_session}")
+        st.caption("Earlier turns are sent to the agents so follow-up questions are understood.")
+
+
+def render_timeline(turn: TurnState) -> None:
+    if not turn.activity:
+        return
+    with st.expander(f"Timeline ({len(turn.activity)} events)"):
+        start = turn.activity[0].get("time", "")
+        for event in turn.activity:
+            node = PIPELINE.get(event.get("node", ""), event.get("node", ""))
+            st.markdown(f"`{_seconds_since(start, event.get('time', ''))}` **{node}**: {describe(event)}")
+        st.json(turn.activity, expanded=False)
+
+
+class LiveActivity:
+    """The panel while an answer is streaming: one status line plus one new line per event.
+
+    Streamlit's browser side breaks ("Bad delta path") if a whole group of elements is
+    replaced many times a second while the answer streams next to it. So the live view only
+    replaces a single element (the status line) and otherwise only adds lines. When the turn
+    is over, the page reruns once and render_activity_panel() draws the full, detailed panel.
+    """
+
+    def __init__(self, parent: Any) -> None:
+        with parent:
+            st.subheader("Agent activity")
+            self.status = st.empty()
+            self.lines = st.container()
+        self.shown = 0
+
+    def update(self, turn: TurnState) -> None:
+        self.status.markdown(pipeline_markdown(turn))
+        start = turn.activity[0].get("time", "") if turn.activity else ""
+        for event in turn.activity[self.shown :]:
+            node = PIPELINE.get(event.get("node", ""), event.get("node", ""))
+            self.lines.markdown(f"`{_seconds_since(start, event.get('time', ''))}` **{node}**: {describe(event)}")
+        self.shown = len(turn.activity)
+        if turn.error and turn.finished:
+            self.lines.error(turn.error.get("message", "Something went wrong."), icon="🚫")
+
+
+def render_activity_panel(turn: TurnState | None, turns_in_session: int) -> None:
+    st.subheader("Agent activity")
+    if turn is None:
+        st.caption("Ask a question to see the agents plan, search and answer, step by step.")
+        return
+    render_pipeline(turn)
+    for reason in turn.degraded_reasons:
+        st.warning(reason, icon="⚠️")
+    if turn.error:
+        st.error(turn.error.get("message", "Something went wrong."), icon="🚫")
+    render_plan(turn)
+    render_retrieval(turn)
+    render_response(turn)
+    render_memory(turn, turns_in_session)
+    render_timeline(turn)
