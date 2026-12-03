@@ -59,6 +59,10 @@ def setup_logging(level: str = "INFO", log_format: str = "console") -> None:
         logging.getLogger(name).handlers = []
         logging.getLogger(name).propagate = True
 
+    # Client libraries log every HTTP call at INFO. Our own events already cover these calls.
+    for name in ("httpx", "httpcore", "pinecone"):
+        logging.getLogger(name).setLevel(max(logging.WARNING, root.level))
+
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
     """Return a structured logger. Use: log = get_logger(__name__)."""

@@ -44,3 +44,19 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env      # then add your API keys
 ```
+
+## Index the documents
+
+```powershell
+python -m scripts.ingest_documents --reset
+python -m scripts.search "What was the root cause of the payment gateway outage?" --role analyst
+```
+
+See [docs/retrieval.md](docs/retrieval.md) for how hybrid search works.
+
+## Run the API
+
+```powershell
+uvicorn app.main:app --reload     # then open http://localhost:8000/docs
+pytest                            # run the tests
+```

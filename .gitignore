@@ -28,3 +28,6 @@ Thumbs.db
 
 # Source archives
 *.zip
+
+# Generated at ingestion time (BM25 keyword statistics)
+data/index/

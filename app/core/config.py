@@ -11,7 +11,7 @@ Why pydantic-settings:
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,8 +40,24 @@ class Settings(BaseSettings):
 
     # --- Embeddings and vector database (Pinecone) ---
     embedding_model: str = "llama-text-embed-v2"
+    embedding_dimension: int = 1024  # output size of llama-text-embed-v2
     pinecone_api_key: SecretStr | None = None
     pinecone_index_name: str = "enterprise-kb"
+    pinecone_cloud: str = "aws"
+    pinecone_region: str = "us-east-1"  # the free Starter plan only offers this region
+
+    # --- Retrieval ---
+    documents_dir: str = "data/documents"
+    bm25_params_path: str = "data/index/bm25_params.json"  # keyword statistics saved at ingestion
+    # Weight of meaning-based (dense) search vs keyword (sparse) search, from 0 to 1.
+    # 1.0 = meaning only, 0.0 = keywords only.
+    hybrid_alpha: float = Field(default=0.6, ge=0.0, le=1.0)
+    retrieval_top_k: int = Field(default=8, ge=1, le=50)
+    # At most this many chunks from one document, so a single long document cannot fill
+    # all the results and hide other relevant documents.
+    retrieval_max_chunks_per_doc: int = Field(default=3, ge=1)
+    retrieval_timeout_seconds: float = 15.0
+    chunk_max_chars: int = 1500
 
     # --- Observability (LangSmith) ---
     langsmith_tracing: bool = False
