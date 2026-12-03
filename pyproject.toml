@@ -1,0 +1,11 @@
+[project]
+name = "enterprise-knowledge-assistant"
+version = "0.1.0"
+description = "Enterprise AI assistant over internal knowledge sources"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"                         # async test functions run without decorators
+asyncio_default_fixture_loop_scope = "function"
