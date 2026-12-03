@@ -5,8 +5,8 @@ Run from the project folder, with the API already running (uvicorn app.main:app)
 
 Pages:
     sign-in   user ID and password -> a login token from the API
-    chat      sidebar: who you are (role, what you may see and use), new conversation,
-                       sign out, service status
+    chat      sidebar: who you are (role, what you may see and use), sign out, new conversation,
+                       past conversations, what the assistant remembers about you, service status
               left:    the chat, answers streaming word by word, with sources
               right:   the agent activity panel: plan, tool calls, retrieval, citation checks
 
@@ -29,7 +29,7 @@ from dotenv import dotenv_values  # noqa: E402
 from frontend.api_client import ApiClient, ApiError  # noqa: E402
 from frontend.components.activity_panel import LiveActivity, render_activity_panel  # noqa: E402
 from frontend.components.chat import render_turn, stream_turn  # noqa: E402
-from frontend.turn import TurnState  # noqa: E402
+from frontend.turn import TurnState, turns_from_history  # noqa: E402
 
 # Only API_BASE_URL is needed, from the environment or the .env file. The .env is read, not
 # loaded into the environment: the UI has no business holding the backend's API keys.
@@ -75,6 +75,57 @@ def sign_out(notice: str | None = None) -> None:
 def queue_question() -> None:
     """Chat box callback: keep the question for this run, which then blocks the chat box."""
     st.session_state.pending_question = st.session_state.chat_box
+
+
+# --- Sidebar actions (button callbacks run before the page is drawn) --------------------
+
+
+def api() -> ApiClient:
+    return ApiClient(API_BASE_URL, st.session_state.token)
+
+
+def report(exc: ApiError) -> None:
+    """Show an API problem; an expired login goes back to the sign-in page."""
+    if exc.code == "NOT_AUTHENTICATED":
+        sign_out("Your session has expired. Please sign in again.")
+    else:
+        st.session_state.flash = exc.message
+
+
+def open_conversation(session_id: str) -> None:
+    try:
+        history = api().get_conversation(session_id)
+    except ApiError as exc:
+        report(exc)
+        return
+    st.session_state.turns = turns_from_history(history["messages"], session_id)
+    st.session_state.session_id = session_id
+
+
+def delete_current_conversation() -> None:
+    try:
+        api().delete_conversation(st.session_state.session_id)
+    except ApiError as exc:
+        report(exc)
+        return
+    start_new_conversation()
+    st.session_state.flash = "Conversation deleted."
+
+
+def forget(memory_id: str) -> None:
+    try:
+        api().delete_memory(memory_id)
+        st.session_state.flash = "Forgotten."
+    except ApiError as exc:
+        report(exc)
+
+
+def forget_everything() -> None:
+    try:
+        deleted = api().forget_everything()
+        st.session_state.flash = f"Forgot {deleted} things about you."
+    except ApiError as exc:
+        report(exc)
 
 
 if "token" not in st.session_state:
@@ -141,8 +192,52 @@ with st.sidebar:
 
     st.divider()
     st.button("➕ New conversation", on_click=start_new_conversation, disabled=busy, width="stretch")
-    if st.session_state.session_id:
-        st.caption(f"Conversation `{st.session_state.session_id[:8]}…` · {len(turns)} turns")
+
+    # Short-term memory: conversations are kept by the API and survive restarts.
+    st.markdown("**Conversations**")
+    try:
+        conversations = api().list_conversations()
+    except ApiError as exc:
+        conversations = []
+        st.caption(f"⚠️ {exc.message}")
+    if not conversations:
+        st.caption("Your conversations will appear here.")
+    for conversation in conversations[:10]:
+        current = conversation["session_id"] == st.session_state.session_id
+        st.button(
+            ("▶ " if current else "") + conversation["title"],
+            key=f"conversation_{conversation['session_id']}",
+            on_click=open_conversation,
+            args=(conversation["session_id"],),
+            disabled=busy or current,
+            help=f"{conversation['turns']} turns · last used {conversation['updated_at'][:16].replace('T', ' ')} UTC",
+            width="stretch",
+        )
+    if st.session_state.session_id and any(c["session_id"] == st.session_state.session_id for c in conversations):
+        st.button("🗑 Delete this conversation", on_click=delete_current_conversation, disabled=busy, width="stretch")
+
+    # Long-term memory: what the assistant remembers about this user, across conversations.
+    try:
+        memories = api().list_memories()
+    except ApiError:
+        memories = []
+    with st.expander(f"🧠 What I remember about you ({len(memories)})"):
+        if not memories:
+            st.caption(
+                "Nothing yet. Tell me about your team or how you like answers "
+                "(e.g. \"I work in payments, keep answers short\") and I'll remember it."
+            )
+        for memory in memories:
+            text_col, button_col = st.columns([5, 1], vertical_alignment="center")
+            text_col.markdown(memory["text"])
+            button_col.button(
+                "", icon=":material/close:", type="tertiary",  # a small borderless icon, fits the narrow column
+                key=f"forget_{memory['memory_id']}", on_click=forget, args=(memory["memory_id"],),
+                disabled=busy, help="Forget this",
+            )
+        if memories:
+            st.button("Forget everything", on_click=forget_everything, disabled=busy, width="stretch")
+        st.caption("Never kept: passwords, PINs, card or account numbers, or anything about access rights.")
 
     with st.expander("Service status"):
         try:
@@ -156,6 +251,8 @@ with st.sidebar:
 
 st.title("Knowledge Assistant")
 st.caption("Answers come only from the bank's internal documents, with sources you can check.")
+if flash := st.session_state.pop("flash", None):
+    st.toast(flash)
 
 # The chat box is always pinned to the bottom of the page, wherever it is in the script.
 # While an answer streams it is disabled, so a new question cannot cut the answer off.

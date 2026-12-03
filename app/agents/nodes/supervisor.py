@@ -5,6 +5,8 @@
    turns) and split into 1-3 search queries, with filters only when clearly implied.
 3. Routing:             done in code from the intent (graph.py), not by the LLM naming a node.
                         So a manipulated LLM output cannot jump to an arbitrary node.
+4. Memory:              loads what is known about the user (long-term memory) and notes new
+                        facts or preferences they state, for the memory agent to check and save.
 
 Document and incident IDs ("INC-2026-014") are found with a regular expression, not by the
 LLM, so they cannot be invented.
@@ -22,12 +24,13 @@ from langchain_core.runnables import Runnable
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
 
-from app.agents.prompts import SUPERVISOR_PROMPT, today
+from app.agents.prompts import SUPERVISOR_PROMPT, today, user_context
 from app.agents.state import AgentContext, AgentState, QueryPlan
 from app.core.config import Settings
 from app.core.exceptions import LLMServiceError
 from app.core.logging import get_logger
 from app.llm.client import ainvoke_llm
+from app.memory.long_term import load_memories, rejection_reason
 from app.observability.events import emit_event
 
 log = get_logger(__name__)
@@ -69,14 +72,32 @@ def finalize_plan(plan: QueryPlan, question: str, max_queries: int) -> QueryPlan
     return plan.model_copy(update={"search_queries": queries, "reference_ids": reference_ids})
 
 
+async def recall(runtime: Runtime[AgentContext]) -> list[str]:
+    """The user's long-term memories. Memory problems never stop the answer."""
+    if runtime.store is None:
+        return []
+    try:
+        return [memory.text for memory in await load_memories(runtime.store, runtime.context.user_id)]
+    except Exception as exc:  # a storage failure: answer without memory
+        log.warning("memory_unavailable", error_type=type(exc).__name__)
+        emit_event("degraded", NODE, reason="Long-term memory could not be read; answering without it")
+        return []
+
+
 def make_supervisor_node(llm: Runnable, settings: Settings):
     async def supervisor(state: AgentState, runtime: Runtime[AgentContext]) -> dict:
         emit_event("node_started", NODE, description="Understanding the question and planning searches")
         question = state["question"]
+        memories = await recall(runtime)
+        if memories:
+            emit_event("memory_recalled", NODE, memories=memories)
         history = format_history(state.get("messages", [])[:-1], settings.agent_history_messages)
         messages = [
             SystemMessage(SUPERVISOR_PROMPT.format(today=today())),
-            HumanMessage(f"Conversation so far:\n{history or '(none)'}\n\nLatest user message:\n{question}"),
+            HumanMessage(
+                f"{user_context(memories, state.get('summary', ''))}\n\n"
+                f"Recent conversation:\n{history or '(none)'}\n\nLatest user message:\n{question}"
+            ),
         ]
 
         try:
@@ -101,6 +122,11 @@ def make_supervisor_node(llm: Runnable, settings: Settings):
             planned_by=plan.planned_by,
         )
         log.info("plan_ready", intent=plan.intent, queries=len(plan.search_queries), planned_by=plan.planned_by)
-        return {"plan": plan}
+        # New memories are only proposed here; the memory agent checks and saves them at the
+        # end of the turn. Acceptable ones are added to this turn's memories so the answer can
+        # use them at once.
+        candidates = [text.strip() for text in plan.remember if text.strip()]
+        usable_now = [text for text in candidates if rejection_reason(text) is None]
+        return {"plan": plan, "memories": memories + usable_now, "memory_candidates": candidates}
 
     return supervisor

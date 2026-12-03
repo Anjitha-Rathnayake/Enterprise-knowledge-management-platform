@@ -11,6 +11,7 @@ pyyaml
 
 # Agents and LLM
 langgraph
+langgraph-checkpoint-sqlite
 langchain-core
 langchain-groq
 langsmith

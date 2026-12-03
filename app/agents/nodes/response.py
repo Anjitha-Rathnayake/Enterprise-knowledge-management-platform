@@ -30,6 +30,7 @@ from app.agents.prompts import (
     SEARCH_UNAVAILABLE_MESSAGE,
     format_sources,
     today,
+    user_context,
 )
 from app.agents.state import AgentContext, AgentState
 from app.core.config import Settings
@@ -54,17 +55,18 @@ def make_response_node(llm: Runnable, settings: Settings):
         recent = state.get("messages", [])[-(settings.agent_history_messages + 1) :]  # includes this question
         chunks = state.get("retrieved") or []
         retrieval = state.get("retrieval")
+        background = user_context(state.get("memories", []), state.get("summary", ""))
 
         if plan is None or plan.intent == "out_of_scope":
             return _fixed_answer(OUT_OF_SCOPE_MESSAGE, "out_of_scope")
         if plan.intent == "conversational":
-            system = CONVERSATIONAL_PROMPT
+            system = CONVERSATIONAL_PROMPT.format(user_context=background)
         elif retrieval is not None and retrieval.error:
             return _fixed_answer(SEARCH_UNAVAILABLE_MESSAGE, "search_unavailable")
         elif not chunks:
             return _fixed_answer(NOT_FOUND_MESSAGE, "no_relevant_sources")
         else:
-            system = RESPONSE_PROMPT.format(today=today(), sources=format_sources(chunks))
+            system = RESPONSE_PROMPT.format(today=today(), sources=format_sources(chunks), user_context=background)
 
         emit_event("node_started", NODE, description="Writing the answer", sources=len(chunks))
         try:
@@ -82,6 +84,9 @@ def make_response_node(llm: Runnable, settings: Settings):
             citations=[citation.model_dump() for citation in citations],
             unverified_citations=[f"{c.doc_id}: {c.section}" for c in citations if not c.verified],
         )
-        return {"answer": answer, "citations": citations, "messages": [AIMessage(answer)]}
+        # The citations travel with the message, so a reopened conversation can still show
+        # them. response_metadata is never sent back to the LLM provider.
+        message = AIMessage(answer, response_metadata={"citations": [c.model_dump() for c in citations]})
+        return {"answer": answer, "citations": citations, "messages": [message]}
 
     return response_agent

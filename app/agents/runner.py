@@ -24,6 +24,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agents.state import AgentContext, new_turn
+from app.memory.short_term import thread_id as conversation_key
 from app.observability.tracing import run_config
 
 ANSWER_NODE = "response_agent"  # only this node's LLM tokens are part of the answer
@@ -37,7 +38,7 @@ class ChatEvent:
 
 def thread_id(context: AgentContext) -> str:
     """Conversation key. Includes the user ID, so one user can never load another's session."""
-    return f"{context.user_id}:{context.session_id}"
+    return conversation_key(context.user_id, context.session_id)
 
 
 def turn_config(context: AgentContext, tags: list[str] | None = None) -> RunnableConfig:
@@ -104,8 +105,16 @@ def final_payload(state: dict[str, Any], session_id: str) -> dict[str, Any]:
     }
 
 
-async def load_history(graph: CompiledStateGraph, context: AgentContext) -> list[dict[str, str]]:
-    """Messages of a conversation, oldest first. Empty if the session does not exist."""
+async def load_history(graph: CompiledStateGraph, context: AgentContext) -> list[dict[str, Any]]:
+    """Messages of a conversation, oldest first, with each answer's citations. Empty if the
+    session does not exist."""
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id(context)}})
     messages = (snapshot.values or {}).get("messages", [])
-    return [{"role": "user" if m.type == "human" else "assistant", "content": str(m.content)} for m in messages]
+    return [
+        {
+            "role": "user" if m.type == "human" else "assistant",
+            "content": str(m.content),
+            "citations": (m.response_metadata or {}).get("citations", []) if m.type == "ai" else [],
+        }
+        for m in messages
+    ]

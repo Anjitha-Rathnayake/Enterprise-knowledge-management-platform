@@ -43,7 +43,7 @@ async def test_stream_sends_events_in_order(client):
     assert names[0] == "session" and names[-2:] == ["final", "done"]
     assert "activity" in names and "token" in names
     completed = [data["node"] for name, data in events if name == "node_completed"]
-    assert completed == ["supervisor", "retrieval_agent", "response_agent"]
+    assert completed == ["supervisor", "retrieval_agent", "response_agent", "memory_agent"]
 
     final = dict(events)["final"]
     assert "".join(data["text"] for name, data in events if name == "token") == final["answer"]

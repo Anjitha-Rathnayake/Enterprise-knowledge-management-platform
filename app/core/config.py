@@ -78,6 +78,17 @@ class Settings(BaseSettings):
     agent_history_messages: int = Field(default=6, ge=0, le=20)  # earlier messages the agents see
     chat_timeout_seconds: float = 120.0  # a whole chat turn is stopped after this long
     chat_max_message_chars: int = 2000
+
+    # --- Memory ---
+    # "sqlite": conversations and long-term memory survive restarts (files in memory_dir).
+    # "memory": kept in the process only, lost on restart (tests, quick experiments).
+    memory_backend: Literal["sqlite", "memory"] = "sqlite"
+    memory_dir: str = "data/memory"
+    # Older messages beyond agent_history_messages are folded into a running summary once
+    # this many of them have built up, so long conversations keep a small prompt.
+    memory_summarize_after_messages: int = Field(default=8, ge=2, le=100)
+    long_term_memory_max_items: int = Field(default=20, ge=0, le=200)  # per user; oldest dropped
+    conversation_list_limit: int = Field(default=30, ge=1, le=200)
     chunk_max_chars: int = 1500
 
     # --- Observability (LangSmith) ---

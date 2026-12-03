@@ -78,7 +78,9 @@ pytest                            # run the tests
 | `GET /auth/me` | Who you are, your role, what you may search and which tools you may use |
 | `POST /chat/stream` | Ask a question. The answer and the agents' activity arrive live as Server-Sent Events |
 | `POST /chat` | The same, returned as one JSON response |
-| `GET /chat/sessions/{session_id}` | The messages of one of your conversations |
+| `GET /chat/sessions` | Your conversations, most recent first |
+| `GET /chat/sessions/{session_id}`, `DELETE ...` | The messages of one of your conversations, or delete it |
+| `GET /memory`, `DELETE /memory/{id}`, `DELETE /memory` | What the assistant remembers about you; forget one or all |
 | `GET /admin/users`, `GET /admin/permissions` | Users, and what each role may see and use (administrators only) |
 | `GET /health`, `GET /health/ready` | Liveness, and readiness of each dependency |
 
@@ -130,5 +132,11 @@ streamlit run frontend/streamlit_app.py     # opens http://localhost:8501
   how answers change by role.
 
 While an answer streams, the chat box is blocked, so a new question cannot cut it off.
+
+**Memory.** Conversations are saved (in `data/memory/`) and listed in the sidebar, so you can
+reopen them, also after a restart. Tell the assistant about yourself, e.g. *"I work in the
+payments team, keep answers short"*, and it remembers that in later conversations: see and
+delete it under *What I remember about you*. Passwords, PINs, card or account numbers and
+anything about access rights are never remembered. See [docs/memory.md](docs/memory.md).
 
 The UI talks to the backend only through the API (`API_BASE_URL`, default `http://localhost:8000`).

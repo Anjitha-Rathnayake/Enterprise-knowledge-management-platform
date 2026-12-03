@@ -79,15 +79,41 @@ class ApiClient:
     def _client(self, timeout: httpx.Timeout) -> httpx.Client:
         return httpx.Client(base_url=self.base_url, headers=self.headers, timeout=timeout, transport=self.transport)
 
-    def _get(self, path: str) -> dict[str, Any]:
+    def _request(self, method: str, path: str) -> Any:
+        """A quick request. Returns the JSON body (None for "204 No Content")."""
         try:
             with self._client(QUICK_TIMEOUT) as client:
-                response = client.get(path)
+                response = client.request(method, path)
         except httpx.HTTPError as exc:
             raise ApiError("Cannot reach the assistant service. Is the API running?", "API_UNREACHABLE") from exc
-        if response.status_code != 200:
+        if response.status_code >= 300:
             raise _error_from_response(response)
-        return response.json()
+        return None if response.status_code == 204 else response.json()
+
+    def _get(self, path: str) -> Any:
+        return self._request("GET", path)
+
+    # --- Conversations (short-term memory) ---
+
+    def list_conversations(self) -> list[dict[str, Any]]:
+        return self._get("/chat/sessions")
+
+    def get_conversation(self, session_id: str) -> dict[str, Any]:
+        return self._get(f"/chat/sessions/{session_id}")
+
+    def delete_conversation(self, session_id: str) -> None:
+        self._request("DELETE", f"/chat/sessions/{session_id}")
+
+    # --- What the assistant remembers about me (long-term memory) ---
+
+    def list_memories(self) -> list[dict[str, Any]]:
+        return self._get("/memory")
+
+    def delete_memory(self, memory_id: str) -> None:
+        self._request("DELETE", f"/memory/{memory_id}")
+
+    def forget_everything(self) -> int:
+        return self._request("DELETE", "/memory")["deleted"]
 
     def readiness(self) -> dict[str, Any]:
         return self._get("/health/ready")

@@ -17,6 +17,7 @@ PIPELINE: dict[str, str] = {
     "supervisor": "Supervisor",
     "retrieval_agent": "Retrieval agent",
     "response_agent": "Response agent",
+    "memory_agent": "Memory agent",
 }
 
 NodeStatus = Literal["waiting", "running", "done", "skipped"]
@@ -32,6 +33,15 @@ class TurnState:
     final: dict[str, Any] | None = None  # the finished answer with citations and sources
     error: dict[str, Any] | None = None
     finished: bool = False
+    # True for turns reloaded from an earlier conversation: only the question, answer and
+    # citations are kept, not the agents' activity.
+    restored: bool = False
+
+    @classmethod
+    def from_history(cls, question: str, answer: dict[str, Any], session_id: str) -> "TurnState":
+        """A finished turn rebuilt from GET /chat/sessions/{id} (a user and an assistant message)."""
+        final = {"answer": answer.get("content", ""), "citations": answer.get("citations", []), "sources": []}
+        return cls(question=question, session_id=session_id, final=final, finished=True, restored=True)
 
     def apply(self, event: StreamEvent) -> None:
         data = event.data
@@ -103,3 +113,12 @@ SERVICE_FAILURES = {
     "search_unavailable": "Document search was unavailable, so no answer could be grounded",
     "llm_unavailable": "The language model was unavailable, so a fixed message was shown",
 }
+
+
+def turns_from_history(messages: list[dict[str, Any]], session_id: str) -> list[TurnState]:
+    """Pair each user message with the assistant's answer that follows it."""
+    turns = []
+    for question, answer in zip(messages[::2], messages[1::2], strict=False):
+        if question.get("role") == "user" and answer.get("role") == "assistant":
+            turns.append(TurnState.from_history(question["content"], answer, session_id))
+    return turns

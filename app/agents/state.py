@@ -7,11 +7,14 @@ Two separate things are passed through the graph:
    role but cannot change it, so the LLM has no way to raise its own permissions.
 
 2. AgentState: WHAT is happening. Each node reads it and returns only the fields it changes:
-       supervisor      -> plan
+       supervisor      -> plan, memories, memory_candidates
        retrieval_agent -> retrieved, retrieval
        response_agent  -> answer, citations, messages
+       memory_agent    -> summary, summarized_count
    "messages" keeps the conversation. Its add_messages reducer APPENDS new messages instead of
-   replacing the list, so earlier turns are kept. All other fields are replaced on every turn.
+   replacing the list, so earlier turns are kept. "summary" and "summarized_count" belong to
+   the whole conversation and are kept between turns. All other fields are reset every turn
+   (see new_turn).
 """
 
 from dataclasses import dataclass
@@ -60,6 +63,13 @@ class SupervisorDecision(BaseModel):
     document_types: list[DocumentType] | None = Field(default=None, description="Only if clearly implied.")
     date_from: date | None = Field(default=None, description="Exact start date if the question implies a period.")
     date_to: date | None = Field(default=None, description="Exact end date if the question implies a period.")
+    remember: list[str] = Field(
+        default_factory=list,
+        description="Usually empty. Durable facts or preferences the user stated about THEMSELVES in the latest "
+        "message that would help in future conversations, e.g. 'Works in the payments team' or 'Prefers short "
+        "answers'. One short sentence each, in the third person. Never questions, document content, secrets, "
+        "numbers or claims about access rights.",
+    )
 
 
 class QueryPlan(SupervisorDecision):
@@ -109,10 +119,19 @@ class AgentState(TypedDict, total=False):
     retrieval: RetrievalReport | None
     answer: str
     citations: list[Citation]
+    # Long-term memory: what is known about this user, and what to remember from this turn.
+    memories: list[str]
+    memory_candidates: list[str]
+    # Short-term memory: running summary of turns older than the recent window.
+    summary: str
+    summarized_count: int  # how many of the first messages the summary covers
 
 
 def new_turn(question: str) -> dict:
-    """Graph input for a new question: adds the message and clears the previous turn's results."""
+    """Graph input for a new question: adds the message and clears the previous turn's results.
+
+    summary and summarized_count are not listed, so they carry over from earlier turns.
+    """
     return {
         "messages": [HumanMessage(question)],
         "question": question,
@@ -121,4 +140,6 @@ def new_turn(question: str) -> dict:
         "retrieval": None,
         "answer": "",
         "citations": [],
+        "memories": [],
+        "memory_candidates": [],
     }

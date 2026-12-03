@@ -12,12 +12,13 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.agents.graph import build_graph, create_memory_checkpointer, open_agent_dependencies
-from app.api.routes import admin, auth, chat, health
+from app.agents.graph import build_graph, checkpoint_serializer, open_agent_dependencies
+from app.api.routes import admin, auth, chat, health, memory
 from app.core.config import get_settings
 from app.core.exceptions import AppError, register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.core.middleware import register_middleware
+from app.memory.short_term import open_memory_backends
 from app.observability.tracing import configure_tracing
 
 log = get_logger(__name__)
@@ -37,10 +38,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     async with AsyncExitStack() as resources:
         app.state.agent_graph = None
+        app.state.memory_persistent = False
         try:
             deps = await resources.enter_async_context(open_agent_dependencies(settings))
-            app.state.agent_graph = build_graph(deps, checkpointer=create_memory_checkpointer())
-            log.info("agents_ready")
+            backends = await resources.enter_async_context(open_memory_backends(settings, checkpoint_serializer()))
+            app.state.memory_persistent = backends.persistent
+            app.state.agent_graph = build_graph(deps, checkpointer=backends.checkpointer, store=backends.store)
+            log.info("agents_ready", persistent_memory=backends.persistent)
         except AppError as exc:
             # Start anyway: health checks still work and chat answers 503 with a clear message.
             log.error("agents_unavailable", reason=exc.message, **exc.details)
@@ -65,6 +69,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(chat.router)
+    app.include_router(memory.router)
     app.include_router(admin.router)
     return app
 

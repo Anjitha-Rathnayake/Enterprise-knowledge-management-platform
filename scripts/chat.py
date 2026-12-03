@@ -15,6 +15,7 @@ import sys
 import uuid
 
 from langchain_core.tracers.langchain import wait_for_all_tracers
+from langgraph.store.memory import InMemoryStore
 
 from app.agents.graph import build_graph, create_memory_checkpointer, open_agent_dependencies
 from app.agents.runner import run_chat_turn
@@ -52,6 +53,13 @@ def describe(event: dict) -> str:
         extra = f" model={event.get('model')}" if event.get("model") else f" ({event.get('reason')})"
         unverified = event.get("unverified_citations")
         return f"[{node}] answer done{extra}" + (f"  UNVERIFIED citations: {unverified}" if unverified else "")
+    if kind == "memory_recalled":
+        return f"[{node}] recalled about you: {event['memories']}"
+    if kind == "memory_done":
+        parts = [f"remembered {event['saved']}" if event.get("saved") else "",
+                 f"refused {len(event['rejected'])} ({', '.join(event['rejected'])})" if event.get("rejected") else "",
+                 "summary updated" if event.get("summary_updated") else ""]
+        return f"[{node}] memory: " + (", ".join(p for p in parts if p) or "nothing new")
     if kind == "degraded":
         return f"[{node}] DEGRADED: {event['reason']}"
     return f"[{node}] {kind}"
@@ -88,7 +96,8 @@ async def run(args: argparse.Namespace) -> None:
     settings = get_settings()
     context = AgentContext(user_id=args.user, role=Role(args.role), session_id=uuid.uuid4().hex)
     async with open_agent_dependencies(settings) as deps:
-        graph = build_graph(deps, checkpointer=create_memory_checkpointer())
+        # Memory lasts for this terminal session only; the API keeps it on disk.
+        graph = build_graph(deps, checkpointer=create_memory_checkpointer(), store=InMemoryStore())
         if args.question:
             await ask(graph, args.question, context)
             return

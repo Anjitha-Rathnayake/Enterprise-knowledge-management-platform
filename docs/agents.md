@@ -3,7 +3,7 @@
 ## Graph (current)
 
 ```
-START ─► supervisor ──knowledge_question──► retrieval_agent ─► response_agent ─► END
+START ─► supervisor ──knowledge_question──► retrieval_agent ─► response_agent ─► memory_agent ─► END
              │                                                      ▲
              └──────────── conversational / out_of_scope ───────────┘
 ```
@@ -16,6 +16,7 @@ executor (MCP and analysis tools), the validator and a human-approval node.
 | **Supervisor** | Intent, task decomposition (1–3 search queries), filters, routing | Yes (structured output) | `nodes/supervisor.py` |
 | **Retrieval agent** | Runs the searches through the `knowledge_search` tool, picks the evidence, retries without filters if needed | No | `nodes/retrieval.py` |
 | **Response agent** | Writes the cited answer, or a fixed message when there is no evidence | Yes, only when there is evidence | `nodes/response.py` |
+| **Memory agent** | Saves safe long-term memories, records the conversation, updates the running summary. See [memory.md](memory.md) | Only for the summary (smaller model) | `nodes/memory.py` |
 
 ## How state is shared
 
@@ -97,7 +98,6 @@ Each degradation is emitted as an activity event and visible in the trace.
   few searches, so coverage is incomplete. The **RLM research agent** handles these.
 - Citations are checked (does the cited document exist among the sources?), but the
   answer's claims are not yet checked against the source text. The **validator** adds this.
-- Conversation memory is in-process only. The **memory** step adds persistence.
 
 ## Try it
 

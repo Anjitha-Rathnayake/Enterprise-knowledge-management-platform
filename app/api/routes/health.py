@@ -36,6 +36,8 @@ async def readiness(request: Request, settings: SettingsDep) -> ReadinessRespons
         "vector_store_configured": "PINECONE_API_KEY" not in missing,
         "tracing_configured": "LANGSMITH_API_KEY" not in missing,
         "agents_ready": getattr(request.app.state, "agent_graph", None) is not None,
+        # False: conversations and memories are kept in RAM only and lost on restart.
+        "memory_persistent": getattr(request.app.state, "memory_persistent", False),
     }
     return ReadinessResponse(
         status="ready" if all(checks.values()) else "degraded",

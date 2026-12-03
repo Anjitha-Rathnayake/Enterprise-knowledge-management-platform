@@ -81,6 +81,15 @@ class ChatResponse(BaseModel):
 class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
+    citations: list[CitationOut] = Field(default_factory=list)
+
+
+class ConversationSummary(BaseModel):
+    session_id: str
+    title: str = Field(description="The first question, shortened")
+    created_at: str
+    updated_at: str
+    turns: int
 
 
 class SessionHistory(BaseModel):
@@ -127,3 +136,16 @@ class RolePermissions(BaseModel):
 class PermissionsOut(BaseModel):
     roles: list[RolePermissions]
     rate_limit: dict[str, float]
+
+
+# --- Long-term memory ---
+
+
+class MemoryOut(BaseModel):
+    memory_id: str
+    text: str
+    created_at: str
+
+
+class DeletedCount(BaseModel):
+    deleted: int

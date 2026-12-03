@@ -31,3 +31,4 @@ Thumbs.db
 
 # Generated at ingestion time (BM25 keyword statistics)
 data/index/
+data/memory/

@@ -1,8 +1,13 @@
 """The agent graph: how the agents are connected.
 
-    START -> supervisor --knowledge_question--> retrieval_agent -> response_agent -> END
+    START -> supervisor --knowledge_question--> retrieval_agent -> response_agent -> memory_agent -> END
                   |                                                    ^
                   +----------conversational / out_of_scope-------------+
+
+Memory (see app/memory/):
+- the checkpointer keeps each conversation's state between turns and restarts,
+- the store keeps each user's long-term memories and conversation list; nodes reach it as
+  runtime.store.
 
 Later steps add the research agent (RLM), the tool executor (MCP and analysis tools),
 the validator and human approval as more nodes and edges here.
@@ -22,7 +27,9 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
+from app.agents.nodes.memory import make_memory_node
 from app.agents.nodes.response import make_response_node
 from app.agents.nodes.retrieval import make_retrieval_node
 from app.agents.nodes.supervisor import make_supervisor_node
@@ -36,6 +43,7 @@ from app.tools.knowledge_search import make_knowledge_search_tool
 SUPERVISOR = "supervisor"
 RETRIEVAL = "retrieval_agent"
 RESPONSE = "response_agent"
+MEMORY = "memory_agent"
 
 
 @dataclass
@@ -43,6 +51,7 @@ class AgentDependencies:
     settings: Settings
     supervisor_llm: Runnable  # returns a SupervisorDecision object
     response_llm: Runnable  # streams text
+    summary_llm: Runnable  # smaller model, summarises older turns
     knowledge_search: BaseTool
 
 
@@ -55,6 +64,7 @@ async def open_agent_dependencies(settings: Settings) -> AsyncIterator[AgentDepe
             settings=settings,
             supervisor_llm=build_llm(settings, structured_output=SupervisorDecision),
             response_llm=build_llm(settings, streaming=True),
+            summary_llm=build_llm(settings, primary_model=settings.llm_fallback_model),
             knowledge_search=make_knowledge_search_tool(retriever),
         )
 
@@ -74,7 +84,8 @@ def checkpoint_serializer() -> JsonPlusSerializer:
 
 
 def create_memory_checkpointer() -> InMemorySaver:
-    """Conversation memory kept in this process only (lost on restart)."""
+    """Conversation memory kept in this process only (lost on restart). For tests and scripts;
+    the API uses app.memory.short_term.open_memory_backends."""
     return InMemorySaver(serde=checkpoint_serializer())
 
 
@@ -84,17 +95,22 @@ def route_after_supervisor(state: AgentState) -> str:
     return RETRIEVAL if plan is not None and plan.intent == "knowledge_question" else RESPONSE
 
 
-def build_graph(deps: AgentDependencies, checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+def build_graph(
+    deps: AgentDependencies, checkpointer: BaseCheckpointSaver | None = None, store: BaseStore | None = None
+) -> CompiledStateGraph:
     graph = StateGraph(AgentState, context_schema=AgentContext)
 
     graph.add_node(SUPERVISOR, make_supervisor_node(deps.supervisor_llm, deps.settings))
     graph.add_node(RETRIEVAL, make_retrieval_node(deps.knowledge_search, deps.settings))
     graph.add_node(RESPONSE, make_response_node(deps.response_llm, deps.settings))
+    graph.add_node(MEMORY, make_memory_node(deps.summary_llm, deps.settings))
 
     graph.add_edge(START, SUPERVISOR)
     graph.add_conditional_edges(SUPERVISOR, route_after_supervisor, [RETRIEVAL, RESPONSE])
     graph.add_edge(RETRIEVAL, RESPONSE)
-    graph.add_edge(RESPONSE, END)
+    graph.add_edge(RESPONSE, MEMORY)
+    graph.add_edge(MEMORY, END)
 
     # The checkpointer saves the state after every step, per conversation (thread_id).
-    return graph.compile(checkpointer=checkpointer, name="knowledge_assistant")
+    # The store is shared by all conversations (long-term memory, conversation lists).
+    return graph.compile(checkpointer=checkpointer, store=store, name="knowledge_assistant")

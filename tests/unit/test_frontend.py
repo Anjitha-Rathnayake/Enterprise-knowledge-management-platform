@@ -87,7 +87,7 @@ def test_client_reads_the_real_api_stream(app):
 
     assert turn.finished and turn.error is None
     assert turn.answer.endswith("[INC-2026-014-RCA: Root Cause].")
-    assert turn.node_status == {"supervisor": "done", "retrieval_agent": "done", "response_agent": "done"}
+    assert set(turn.node_status.values()) == {"done"}  # all four agents ran
     assert turn.citations[0]["verified"] is True
     assert turn.last("tool_call")["tool"] == "knowledge_search"
     assert client.me()["access_levels"] == ["internal", "confidential"]
@@ -178,6 +178,16 @@ class FakeApi:
         self.sent: list[tuple[str, str | None]] = []
         self.chat_events: Callable[[], list[StreamEvent]] = events_for_greeting
         self.chat_error: ApiError | None = None
+        self.conversations = [
+            {"session_id": "old-session-1", "title": "Leave policy", "created_at": "2026-12-01T09:00:00+00:00",
+             "updated_at": "2026-12-01T09:05:00+00:00", "turns": 1},
+        ]
+        self.history = {"old-session-1": [
+            {"role": "user", "content": "How many days of annual leave?", "citations": []},
+            {"role": "assistant", "content": "14 days [POL-LEAVE-006: Leave Types].",
+             "citations": [{"doc_id": "POL-LEAVE-006", "section": "Leave Types", "verified": True}]},
+        ]}
+        self.memories = [{"memory_id": "a" * 32, "text": "Works in the payments team", "created_at": "2026-12-01"}]
 
     def install(self, monkeypatch) -> None:
         api = self
@@ -193,6 +203,21 @@ class FakeApi:
                 raise api.chat_error
             yield from api.chat_events()
 
+        def get_conversation(self, session_id):
+            return {"session_id": session_id, "messages": api.history[session_id]}
+
+        def delete_conversation(self, session_id):
+            api.conversations = [c for c in api.conversations if c["session_id"] != session_id]
+
+        def delete_memory(self, memory_id):
+            api.memories = [m for m in api.memories if m["memory_id"] != memory_id]
+
+        # Every HTTP call the page makes is faked: tests never reach a real server.
+        monkeypatch.setattr(ApiClient, "list_conversations", lambda self: api.conversations)
+        monkeypatch.setattr(ApiClient, "get_conversation", get_conversation)
+        monkeypatch.setattr(ApiClient, "delete_conversation", delete_conversation)
+        monkeypatch.setattr(ApiClient, "list_memories", lambda self: api.memories)
+        monkeypatch.setattr(ApiClient, "delete_memory", delete_memory)
         monkeypatch.setattr(ApiClient, "login", login)
         monkeypatch.setattr(ApiClient, "readiness", lambda self: {"status": "ready", "checks": {"agents_ready": True}})
         monkeypatch.setattr(ApiClient, "stream_chat", stream_chat)
@@ -284,6 +309,38 @@ def test_sign_out_forgets_the_user(fake_api):
 
     assert len(page.chat_input) == 0
     assert page.session_state.token is None
+
+
+def test_past_conversation_can_be_reopened(fake_api):
+    page = signed_in_page()
+
+    page.sidebar.button(key="conversation_old-session-1").click().run()
+
+    assert [m.name for m in page.chat_message] == ["user", "assistant"]
+    assert "14 days" in page.chat_message[1].markdown[0].value
+    assert page.session_state.session_id == "old-session-1"
+    assert "earlier session" in " ".join(c.value for c in page.caption)  # activity panel explains
+
+
+def test_current_conversation_can_be_deleted(fake_api):
+    page = signed_in_page()
+    page.sidebar.button(key="conversation_old-session-1").click().run()
+
+    page.sidebar.button[3].click().run()  # Sign out, New conversation, the conversation, Delete
+
+    assert fake_api.conversations == []
+    assert page.session_state.session_id is None
+    assert len(page.chat_message) == 0
+
+
+def test_memories_are_listed_and_can_be_forgotten(fake_api):
+    page = signed_in_page()
+    assert "Works in the payments team" in " ".join(m.value for m in page.sidebar.markdown)
+
+    page.sidebar.button(key="forget_" + "a" * 32).click().run()
+
+    assert fake_api.memories == []
+    assert "Works in the payments team" not in " ".join(m.value for m in page.sidebar.markdown)
 
 
 def test_page_works_without_the_api(monkeypatch):

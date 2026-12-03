@@ -41,6 +41,17 @@ def describe(event: dict[str, Any]) -> str:
         if event.get("mode") == "fixed_message":
             return f"Fixed answer ({str(event.get('reason', '')).replace('_', ' ')})"
         return f"Answer written by `{event.get('model')}`"
+    if kind == "memory_recalled":
+        return f"Recalled {len(event.get('memories', []))} things remembered about you"
+    if kind == "memory_done":
+        parts = []
+        if event.get("saved"):
+            parts.append(f"remembered {len(event['saved'])} new")
+        if event.get("rejected"):
+            parts.append(f"refused {len(event['rejected'])}")
+        if event.get("summary_updated"):
+            parts.append("updated the conversation summary")
+        return "Memory updated: " + (", ".join(parts) if parts else "nothing new to remember")
     if kind == "degraded":
         return f"⚠️ Degraded: {event.get('reason')}"
     return str(kind)
@@ -133,12 +144,34 @@ def render_response(turn: TurnState) -> None:
             st.markdown("No citations in this answer.")
 
 
+def render_response_citations(turn: TurnState) -> None:
+    citations = turn.citations
+    if citations:
+        verified = sum(1 for c in citations if c.get("verified"))
+        st.markdown(f"Citation check: **{verified} of {len(citations)}** citations matched a retrieved source")
+
+
 def render_memory(turn: TurnState, turns_in_session: int) -> None:
+    recalled = (turn.last("memory_recalled") or {}).get("memories", [])
+    done = turn.last("memory_done") or {}
     with st.container(border=True):
-        st.markdown("**🧠 Memory**")
+        st.markdown("**🧠 Memory agent**")
         session = turn.session_id or "new"
         st.markdown(f"Conversation `{session[:8]}…` · turn {turns_in_session}")
-        st.caption("Earlier turns are sent to the agents so follow-up questions are understood.")
+        if recalled:
+            st.markdown("Used what it remembers about you:")
+            for text in recalled:
+                st.markdown(f"- {text}")
+        for text in done.get("saved", []):
+            st.markdown(f"➕ Remembered: _{text}_")
+        for reason in done.get("rejected", []):
+            st.markdown(f"🛡️ Refused to remember something: {reason}")
+        if done.get("summary_updated"):
+            st.markdown(f"📝 Summarised {done.get('summarized_messages')} older messages of this conversation")
+        st.caption(
+            "Recent messages are sent to the agents word for word; older ones as a summary. "
+            "Long-term memories can be viewed and deleted in the sidebar."
+        )
 
 
 def render_timeline(turn: TurnState) -> None:
@@ -183,6 +216,13 @@ def render_activity_panel(turn: TurnState | None, turns_in_session: int) -> None
     st.subheader("Agent activity")
     if turn is None:
         st.caption("Ask a question to see the agents plan, search and answer, step by step.")
+        return
+    if turn.restored:
+        st.caption(
+            "This answer is from an earlier session. Its question, answer and citations are kept; "
+            "the step-by-step agent activity is only shown for answers given since you opened the page."
+        )
+        render_response_citations(turn)
         return
     render_pipeline(turn)
     for reason in turn.degraded_reasons:

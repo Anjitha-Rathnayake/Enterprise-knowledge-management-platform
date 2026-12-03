@@ -1,8 +1,10 @@
 """Chat endpoints.
 
-POST /chat/stream          Server-Sent Events: the answer and the agents' activity, live.
-POST /chat                 The same turn as one JSON response (for simple clients and tests).
-GET  /chat/sessions/{id}   The messages of one of the caller's conversations.
+POST   /chat/stream          Server-Sent Events: the answer and the agents' activity, live.
+POST   /chat                 The same turn as one JSON response (for simple clients and tests).
+GET    /chat/sessions        The caller's conversations, most recent first.
+GET    /chat/sessions/{id}   The messages of one of the caller's conversations.
+DELETE /chat/sessions/{id}   Delete one of the caller's conversations.
 
 All need a login token (see auth.py). Sending a message costs one token from the user's
 rate-limit bucket (429 when empty); reading history does not.
@@ -27,16 +29,17 @@ import uuid
 from collections.abc import AsyncIterable
 from typing import Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Path, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.agents.runner import load_history, run_chat_turn
 from app.agents.state import AgentContext
 from app.api.dependencies import AgentGraph, CurrentUser, RateLimitedUser, SettingsDep
-from app.api.schemas import SESSION_ID_PATTERN, ChatRequest, ChatResponse, SessionHistory
+from app.api.schemas import SESSION_ID_PATTERN, ChatRequest, ChatResponse, ConversationSummary, SessionHistory
 from app.auth.users import User
 from app.core.exceptions import AppError, ChatTimeoutError, NotFoundError, error_details
 from app.core.logging import get_logger
+from app.memory.short_term import delete_conversation, list_conversations
 
 log = get_logger(__name__)
 
@@ -86,6 +89,25 @@ async def chat(body: ChatRequest, user: RateLimitedUser, graph: AgentGraph, sett
     if final is None:  # cannot happen unless the graph stopped early
         raise AppError()
     return ChatResponse(**final)
+
+
+@router.get("/sessions", response_model=list[ConversationSummary], summary="List my conversations")
+async def list_sessions(user: CurrentUser, graph: AgentGraph, settings: SettingsDep) -> list[ConversationSummary]:
+    if graph.store is None:
+        return []
+    conversations = await list_conversations(graph.store, user.user_id, settings.conversation_list_limit)
+    return [ConversationSummary(**conversation) for conversation in conversations]
+
+
+@router.delete("/sessions/{session_id}", status_code=204, summary="Delete a conversation")
+async def delete_session(session_id: SessionIdPath, user: CurrentUser, graph: AgentGraph) -> Response:
+    deleted = graph.store is not None and await delete_conversation(
+        graph.store, graph.checkpointer, user.user_id, session_id
+    )
+    if not deleted:
+        raise NotFoundError("Conversation not found.")
+    log.info("conversation_deleted", session_id=session_id)
+    return Response(status_code=204)
 
 
 @router.get("/sessions/{session_id}", response_model=SessionHistory, summary="Get a conversation")
