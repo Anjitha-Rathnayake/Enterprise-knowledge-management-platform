@@ -56,6 +56,15 @@ python -m scripts.llm_check --break-primary     # main model fails, fallback ans
 
 See [docs/retrieval.md](docs/retrieval.md) for how hybrid search works.
 
+## Chat with the agents (terminal)
+
+```powershell
+python -m scripts.chat --role analyst          # interactive, shows live agent activity
+python -m scripts.chat "What happened in INC-2026-014?" --role viewer
+```
+
+See [docs/agents.md](docs/agents.md) for the agent design.
+
 ## Run the API
 
 ```powershell

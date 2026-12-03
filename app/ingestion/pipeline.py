@@ -50,6 +50,7 @@ def chunk_record(chunk: Chunk, dense: list[float], encoder: BM25Encoder) -> dict
         "sparse_values": encoder.encode_document(chunk.search_text).to_pinecone(),
         "metadata": {
             "doc_id": meta.doc_id,
+            "doc_family": meta.family_id,  # e.g. INC-2026-014 for its SUM, RCA and SEC reports
             "title": meta.title,
             "document_type": meta.document_type,
             "department": meta.department,

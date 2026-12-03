@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     # all the results and hide other relevant documents.
     retrieval_max_chunks_per_doc: int = Field(default=3, ge=1)
     retrieval_timeout_seconds: float = 15.0
+    # Chunks scoring below this are treated as not relevant and are not shown to the LLM.
+    # On the sample data relevant chunks score about 0.25-0.6 and unrelated ones below 0.15.
+    retrieval_min_score: float = Field(default=0.18, ge=0.0, le=1.0)
+
+    # --- Agents ---
+    agent_max_search_queries: int = Field(default=3, ge=1, le=5)  # searches per question
+    agent_max_sources: int = Field(default=8, ge=1, le=20)  # chunks given to the response agent
+    agent_history_messages: int = Field(default=6, ge=0, le=20)  # earlier messages the agents see
     chunk_max_chars: int = 1500
 
     # --- Observability (LangSmith) ---

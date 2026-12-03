@@ -122,11 +122,29 @@ async def test_filters_are_passed_to_every_namespace():
     await make_retriever(store).search("payment", Role.ANALYST, filters=filters)
 
     expected = {
-        "department": {"$in": ["payments"]},
-        "document_type": {"$in": ["incident_report"]},
-        "created_date_int": {"$gte": 20260101},
+        "$and": [
+            {"department": {"$in": ["payments"]}},
+            {"document_type": {"$in": ["incident_report"]}},
+            {"created_date_int": {"$gte": 20260101}},
+        ]
     }
     assert all(call["filter"] == expected for call in store.calls)
+
+
+def test_single_filter_is_not_wrapped_and_empty_filters_are_none():
+    assert SearchFilters(departments=["hr"]).to_pinecone() == {"department": {"$in": ["hr"]}}
+    assert SearchFilters().to_pinecone() is None
+
+
+def test_reference_ids_match_document_or_incident_family():
+    assert SearchFilters(reference_ids=["INC-2026-014"]).to_pinecone() == {
+        "$or": [{"doc_id": {"$in": ["INC-2026-014"]}}, {"doc_family": {"$in": ["INC-2026-014"]}}]
+    }
+
+
+def test_reference_ids_must_look_like_ids():
+    with pytest.raises(ValidationError):
+        SearchFilters(reference_ids=["x' OR 1=1"])
 
 
 @pytest.mark.parametrize("query", ["", "   ", "x" * 1001])

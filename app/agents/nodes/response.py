@@ -1,1 +1,87 @@
-"""Response agent: writes the final answer with citations."""
+"""Response agent: writes the final answer.
+
+How the answer is produced depends on the situation:
+
+| Situation                         | Answer                                     | LLM called? |
+|-----------------------------------|--------------------------------------------|-------------|
+| out_of_scope question             | fixed, brand-safe message                  | no          |
+| conversational (hi, thanks, help) | short reply from the conversational prompt | yes         |
+| search unavailable                | fixed "temporarily unavailable" message    | no          |
+| no relevant sources found         | fixed "couldn't find this" message         | no          |
+| relevant sources found            | answer from the sources, with citations    | yes         |
+| LLM fails                         | fixed "temporarily unavailable" message    | (failed)    |
+
+Fixed messages are used whenever there is no evidence to answer from: if the LLM is never
+asked, it cannot make something up. Citations in the answer are extracted and checked
+against the retrieved sources.
+"""
+
+from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.runnables import Runnable
+from langgraph.runtime import Runtime
+
+from app.agents.citations import extract_citations, normalize_citations
+from app.agents.prompts import (
+    CONVERSATIONAL_PROMPT,
+    LLM_UNAVAILABLE_MESSAGE,
+    NOT_FOUND_MESSAGE,
+    OUT_OF_SCOPE_MESSAGE,
+    RESPONSE_PROMPT,
+    SEARCH_UNAVAILABLE_MESSAGE,
+    format_sources,
+    today,
+)
+from app.agents.state import AgentContext, AgentState
+from app.core.config import Settings
+from app.core.exceptions import LLMServiceError
+from app.core.logging import get_logger
+from app.llm.client import ainvoke_llm, model_used
+from app.observability.events import emit_event
+
+log = get_logger(__name__)
+
+NODE = "response_agent"
+
+
+def _fixed_answer(text: str, reason: str) -> dict:
+    emit_event("response_done", NODE, mode="fixed_message", reason=reason, citations=[])
+    return {"answer": text, "citations": [], "messages": [AIMessage(text)]}
+
+
+def make_response_node(llm: Runnable, settings: Settings):
+    async def response_agent(state: AgentState, runtime: Runtime[AgentContext]) -> dict:
+        plan = state.get("plan")
+        recent = state.get("messages", [])[-(settings.agent_history_messages + 1) :]  # includes this question
+        chunks = state.get("retrieved") or []
+        retrieval = state.get("retrieval")
+
+        if plan is None or plan.intent == "out_of_scope":
+            return _fixed_answer(OUT_OF_SCOPE_MESSAGE, "out_of_scope")
+        if plan.intent == "conversational":
+            system = CONVERSATIONAL_PROMPT
+        elif retrieval is not None and retrieval.error:
+            return _fixed_answer(SEARCH_UNAVAILABLE_MESSAGE, "search_unavailable")
+        elif not chunks:
+            return _fixed_answer(NOT_FOUND_MESSAGE, "no_relevant_sources")
+        else:
+            system = RESPONSE_PROMPT.format(today=today(), sources=format_sources(chunks))
+
+        emit_event("node_started", NODE, description="Writing the answer", sources=len(chunks))
+        try:
+            reply = await ainvoke_llm(llm, [SystemMessage(system), *recent])
+        except LLMServiceError:
+            return _fixed_answer(LLM_UNAVAILABLE_MESSAGE, "llm_unavailable")
+
+        answer = normalize_citations(str(reply.content)).strip()
+        citations = extract_citations(answer, chunks)
+        emit_event(
+            "response_done",
+            NODE,
+            mode="llm",
+            model=model_used(reply),
+            citations=[citation.model_dump() for citation in citations],
+            unverified_citations=[f"{c.doc_id}: {c.section}" for c in citations if not c.verified],
+        )
+        return {"answer": answer, "citations": citations, "messages": [AIMessage(answer)]}
+
+    return response_agent

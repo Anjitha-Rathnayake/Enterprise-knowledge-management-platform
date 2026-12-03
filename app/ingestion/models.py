@@ -5,6 +5,7 @@ missing or misspelled field (e.g. access_level: "secret") is rejected at ingesti
 This matters for security: a wrong access level could expose a document to the wrong role.
 """
 
+import re
 from datetime import date
 from typing import Literal
 
@@ -27,6 +28,19 @@ class DocumentMetadata(BaseModel):
     department: Department
     access_level: AccessLevel
     created_date: date
+
+    @property
+    def family_id(self) -> str:
+        """The ID shared by related documents.
+
+        One incident can have several reports: INC-2026-014-SUM, -RCA and -SEC all belong to
+        incident INC-2026-014. Other documents are their own family.
+        """
+        match = _INCIDENT_FAMILY.match(self.doc_id)
+        return match.group(1) if match else self.doc_id
+
+
+_INCIDENT_FAMILY = re.compile(r"^(INC-\d{4}-\d{3})")
 
 
 class Document(BaseModel):
