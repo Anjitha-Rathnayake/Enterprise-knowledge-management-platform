@@ -13,6 +13,11 @@ LLM, so they cannot be invented.
 
 If the LLM fails or returns an invalid plan, a simple fallback plan is used (search with the
 question as typed), so the user still gets an answer: graceful degradation.
+
+Prompt injection guardrail: before anything else, the question is checked against known
+attack patterns (app/security/prompt_injection.py). A clear attack is never sent to an LLM:
+the plan is decided by the guardrail, the response agent gives a fixed refusal, and the
+attempt is logged for the security team (pattern names only, not the text).
 """
 
 import re
@@ -32,6 +37,7 @@ from app.core.logging import get_logger
 from app.llm.client import ainvoke_llm
 from app.memory.long_term import load_memories, rejection_reason
 from app.observability.events import emit_event
+from app.security.prompt_injection import detect_injection
 
 log = get_logger(__name__)
 
@@ -84,10 +90,32 @@ async def recall(runtime: Runtime[AgentContext]) -> list[str]:
         return []
 
 
+def blocked_plan(question: str) -> QueryPlan:
+    return QueryPlan(
+        intent="out_of_scope",
+        reasoning="The message tries to change the assistant's instructions or access, so it was refused.",
+        standalone_question=question,
+        planned_by="guardrail",
+        guardrail="prompt_injection",
+    )
+
+
 def make_supervisor_node(llm: Runnable, settings: Settings):
     async def supervisor(state: AgentState, runtime: Runtime[AgentContext]) -> dict:
         emit_event("node_started", NODE, description="Understanding the question and planning searches")
         question = state["question"]
+
+        check = detect_injection(question)
+        if check.matches:
+            emit_event("injection_check", NODE, verdict=check.verdict, patterns=list(check.matches), score=check.score)
+        if check.blocked:
+            log.warning("prompt_injection_blocked", user_id=runtime.context.user_id, role=runtime.context.role.value,
+                        patterns=list(check.matches))
+            plan = blocked_plan(question)
+            emit_event("plan_ready", NODE, intent=plan.intent, reasoning=plan.reasoning,
+                       standalone_question=question, search_queries=[], filters=None, reference_ids=[],
+                       planned_by=plan.planned_by)
+            return {"plan": plan, "memories": [], "memory_candidates": []}
         memories = await recall(runtime)
         if memories:
             emit_event("memory_recalled", NODE, memories=memories)

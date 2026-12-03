@@ -1,9 +1,13 @@
 """The agent graph: how the agents are connected.
 
-    START -> supervisor --knowledge_question--> retrieval_agent --> response_agent -> memory_agent -> END
+    START -> supervisor --knowledge_question--> retrieval_agent --> response_agent -> validator -> memory_agent -> END
                   |  |                                                   ^ ^
                   |  +--research_question--> research_agent (RLM) -------+ |
-                  +-------------conversational / out_of_scope--------------+
+                  +-------conversational / out_of_scope / blocked----------+
+
+Guardrails (app/security/): the user's message is cleaned and masked before the graph starts
+(runner.py); the supervisor refuses prompt injection; retrieval and research drop passages
+that carry instructions; the validator checks every LLM-written answer.
 
 Memory (see app/memory/):
 - the checkpointer keeps each conversation's state between turns and restarts,
@@ -11,8 +15,8 @@ Memory (see app/memory/):
   runtime.store.
 
 The research agent handles questions that span many documents (summarise, compare, list
-all); see app/rlm/. Later steps add the tool executor (MCP and analysis tools), the validator
-and human approval as more nodes and edges here.
+all); see app/rlm/. Later steps add the tool executor (MCP and analysis tools) and human
+approval as more nodes and edges here.
 
 Dependencies (LLMs, search tool, settings) are created once and passed into the node
 factories. This keeps nodes easy to test (pass fakes) and avoids global state.
@@ -36,6 +40,7 @@ from app.agents.nodes.research import make_research_node
 from app.agents.nodes.response import make_response_node
 from app.agents.nodes.retrieval import make_retrieval_node
 from app.agents.nodes.supervisor import make_supervisor_node
+from app.agents.nodes.validator import make_validator_node
 from app.agents.state import AgentContext, AgentState, SupervisorDecision
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -53,6 +58,7 @@ SUPERVISOR = "supervisor"
 RETRIEVAL = "retrieval_agent"
 RESEARCH = "research_agent"
 RESPONSE = "response_agent"
+VALIDATOR = "validator"
 MEMORY = "memory_agent"
 
 
@@ -99,6 +105,7 @@ CHECKPOINT_TYPES = [
     ("app.agents.state", "QueryPlan"),
     ("app.agents.state", "RetrievalReport"),
     ("app.agents.state", "ResearchReport"),
+    ("app.agents.state", "ValidationReport"),
     ("app.agents.state", "Citation"),
     ("app.retrieval.models", "RetrievedChunk"),
 ]
@@ -133,6 +140,7 @@ def build_graph(
     graph.add_node(RETRIEVAL, make_retrieval_node(deps.knowledge_search, deps.settings))
     graph.add_node(RESEARCH, make_research_node(deps.research_planner_llm, deps.small_llm, deps.library, deps.settings))
     graph.add_node(RESPONSE, make_response_node(deps.response_llm, deps.settings))
+    graph.add_node(VALIDATOR, make_validator_node())
     graph.add_node(MEMORY, make_memory_node(deps.small_llm, deps.settings))
 
     research_available = len(deps.library) > 0
@@ -142,7 +150,8 @@ def build_graph(
     )
     graph.add_edge(RETRIEVAL, RESPONSE)
     graph.add_edge(RESEARCH, RESPONSE)
-    graph.add_edge(RESPONSE, MEMORY)
+    graph.add_edge(RESPONSE, VALIDATOR)
+    graph.add_edge(VALIDATOR, MEMORY)
     graph.add_edge(MEMORY, END)
 
     # The checkpointer saves the state after every step, per conversation (thread_id).

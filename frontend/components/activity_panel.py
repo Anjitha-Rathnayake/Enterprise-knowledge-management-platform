@@ -13,6 +13,10 @@ import streamlit as st
 
 from frontend.turn import PIPELINE, TurnState
 
+# Names in the timeline; "guardrails" is the input check that runs before the agents.
+NODE_LABELS = {"guardrails": "Guardrails", **PIPELINE}
+MASKED_LABELS = {"secret": "a password, PIN or code", "card": "a card number", "nic": "an NIC number",
+                 "phone": "a phone number", "email": "an e-mail address", "account": "an account or ID number"}
 STATUS_ICONS = {"waiting": "⚪", "running": "⏳", "done": "✅", "skipped": "⏭️"}
 INTENT_LABELS = {
     "knowledge_question": "Knowledge question (search the documents)",
@@ -38,6 +42,23 @@ def describe(event: dict[str, Any]) -> str:
         return f"Retry: {event.get('reason')}"
     if kind == "retrieval_done":
         return f"Retrieval {event.get('status')}: kept {len(event.get('sources', []))} of {event.get('candidates')} candidates"
+    if kind == "input_checked":
+        if event.get("masked"):
+            return "Masked before storing or sending: " + ", ".join(MASKED_LABELS.get(k, k) for k in event["masked"])
+        return "Input checked: nothing sensitive to mask"
+    if kind == "injection_check":
+        patterns = ", ".join(p.replace("_", " ") for p in event.get("patterns", []))
+        if event.get("verdict") == "blocked":
+            return f"🛡️ Prompt injection blocked ({patterns}); no LLM was called"
+        return f"Possible injection pattern noted ({patterns}); not blocked"
+    if kind == "passages_dropped":
+        return f"🛡️ Dropped {len(event.get('citations', []))} passage(s) with instructions for the assistant: " +             ", ".join(event.get("citations", []))
+    if kind == "validation_done":
+        status = event.get("status")
+        if status == "skipped":
+            return "Validation skipped (fixed message, no LLM wrote it)"
+        checks = ", ".join(sorted({i["check"] for i in event.get("issues", [])}))
+        return f"Answer validation: **{status}**" + (f" ({checks})" if checks else "")
     if kind == "research_plan":
         return (f"Research plan ({event.get('planned_by')}): read {len(event.get('documents', []))} of "
                 f"{event.get('considered')} catalog entries; extract: {', '.join(event.get('aspects', []))}")
@@ -195,6 +216,23 @@ def render_response(turn: TurnState) -> None:
             st.markdown("No citations in this answer.")
 
 
+def render_guardrails(turn: TurnState) -> None:
+    events = [e for e in turn.activity if e.get("type") in {"input_checked", "injection_check", "passages_dropped"}]
+    validation = turn.last("validation_done")
+    if not events and not validation:
+        return
+    with st.container(border=True):
+        st.markdown("**🛡️ Guardrails**")
+        for event in events:
+            st.markdown(f"- {describe(event)}")
+        if validation:
+            st.markdown(f"- {describe(validation)}")
+            for issue in validation.get("issues", []):
+                st.markdown(f"  - `{issue['check']}`: {issue['detail']}")
+            if validation.get("note_added"):
+                st.caption("A note under the answer tells you what to check.")
+
+
 def render_response_citations(turn: TurnState) -> None:
     citations = turn.citations
     if citations:
@@ -231,7 +269,7 @@ def render_timeline(turn: TurnState) -> None:
     with st.expander(f"Timeline ({len(turn.activity)} events)"):
         start = turn.activity[0].get("time", "")
         for event in turn.activity:
-            node = PIPELINE.get(event.get("node", ""), event.get("node", ""))
+            node = NODE_LABELS.get(event.get("node", ""), event.get("node", ""))
             st.markdown(f"`{_seconds_since(start, event.get('time', ''))}` **{node}**: {describe(event)}")
         st.json(turn.activity, expanded=False)
 
@@ -256,7 +294,7 @@ class LiveActivity:
         self.status.markdown(pipeline_markdown(turn))
         start = turn.activity[0].get("time", "") if turn.activity else ""
         for event in turn.activity[self.shown :]:
-            node = PIPELINE.get(event.get("node", ""), event.get("node", ""))
+            node = NODE_LABELS.get(event.get("node", ""), event.get("node", ""))
             self.lines.markdown(f"`{_seconds_since(start, event.get('time', ''))}` **{node}**: {describe(event)}")
         self.shown = len(turn.activity)
         if turn.error and turn.finished:
@@ -284,5 +322,6 @@ def render_activity_panel(turn: TurnState | None, turns_in_session: int) -> None
     render_retrieval(turn)
     render_research(turn)
     render_response(turn)
+    render_guardrails(turn)
     render_memory(turn, turns_in_session)
     render_timeline(turn)

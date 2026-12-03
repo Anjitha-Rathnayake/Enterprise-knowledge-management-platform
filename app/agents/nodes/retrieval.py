@@ -9,6 +9,8 @@
    too narrow (e.g. the wrong department), so it searches once more without them.
 5. If search is down, it records the error instead of failing, and the response agent
    tells the user. If only some searches fail, it continues with the rest.
+6. Guardrail: a passage that carries instructions for the assistant (indirect prompt
+   injection) is dropped before the response agent's LLM reads it.
 """
 
 import asyncio
@@ -26,6 +28,7 @@ from app.observability.events import emit_event
 from app.retrieval.filters import SearchFilters
 from app.retrieval.hybrid import limit_per_document
 from app.retrieval.models import RetrievedChunk, SearchResult
+from app.security.input_validation import screen_passages
 
 log = get_logger(__name__)
 
@@ -106,6 +109,12 @@ def make_retrieval_node(search_tool: BaseTool, settings: Settings):
             retry_results, retry_failed = await run_searches(search_tool, [(q, None) for q in plan.search_queries], top_k)
             results, failed = results + retry_results, failed + retry_failed
             chunks = select_relevant(results, settings)
+
+        chunks, dropped = screen_passages(chunks)
+        if dropped:
+            log.warning("injected_passages_dropped", count=len(dropped))
+            emit_event("passages_dropped", NODE, citations=dropped,
+                       reason="These passages contain instructions for the assistant, so they were not used")
 
         report = RetrievalReport(
             queries=[query for query, _ in searches],

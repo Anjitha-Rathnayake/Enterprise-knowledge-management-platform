@@ -12,11 +12,12 @@ Events) and by the terminal chat. So both show exactly the same thing.
     activity        {type, node, time, ...}     an agent event
     node_completed  {node}                       a graph node finished
     token           {text}                       a piece of the answer
-    final           {answer, citations, sources, intent, retrieval, research}
+    final           {answer, citations, sources, intent, retrieval, research, validation}
 """
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import AIMessageChunk
@@ -24,8 +25,12 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agents.state import AgentContext, new_turn
+from app.core.logging import get_logger
 from app.memory.short_term import thread_id as conversation_key
 from app.observability.tracing import run_config
+from app.security.input_validation import clean_user_message
+
+log = get_logger(__name__)
 
 ANSWER_NODE = "response_agent"  # only this node's LLM tokens are part of the answer
 
@@ -59,8 +64,17 @@ async def run_chat_turn(
     config = turn_config(context, tags)
     yield ChatEvent("session", {"session_id": context.session_id})
 
+    # Input guardrail, BEFORE the graph: the graph's first checkpoint stores the message, and
+    # the LLM provider and traces see it. So invisible characters are removed and secrets and
+    # personal identifiers masked here. Only the kinds masked are reported, never the values.
+    cleaned = clean_user_message(question)
+    yield ChatEvent("activity", {"type": "input_checked", "node": "guardrails", "time": _now(),
+                                 "masked": cleaned.kinds, "normalized": cleaned.text != question and not cleaned.kinds})
+    if cleaned.changed:
+        log.info("input_masked", kinds=cleaned.kinds)
+
     async for mode, chunk in graph.astream(
-        new_turn(question), config=config, context=context, stream_mode=["custom", "updates", "messages"]
+        new_turn(cleaned.text), config=config, context=context, stream_mode=["custom", "updates", "messages"]
     ):
         if mode == "custom":
             yield ChatEvent("activity", chunk)
@@ -74,6 +88,10 @@ async def run_chat_turn(
 
     state = (await graph.aget_state(config)).values
     yield ChatEvent("final", final_payload(state, context.session_id))
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def final_payload(state: dict[str, Any], session_id: str) -> dict[str, Any]:
@@ -104,6 +122,7 @@ def final_payload(state: dict[str, Any], session_id: str) -> dict[str, Any]:
         "retrieval": retrieval.model_dump() if retrieval else None,
         # For research questions: what was planned, read and failed (the notes stay server-side).
         "research": research.model_dump(exclude={"notes"}) if (research := state.get("research")) else None,
+        "validation": validation.model_dump() if (validation := state.get("validation")) else None,
     }
 
 

@@ -53,6 +53,14 @@ def describe(event: dict) -> str:
         extra = f" model={event.get('model')}" if event.get("model") else f" ({event.get('reason')})"
         unverified = event.get("unverified_citations")
         return f"[{node}] answer done{extra}" + (f"  UNVERIFIED citations: {unverified}" if unverified else "")
+    if kind == "input_checked":
+        return f"[{node}] input checked, masked: {event['masked'] or 'nothing'}"
+    if kind == "injection_check":
+        return f"[{node}] injection check: {event['verdict']} {event['patterns']}"
+    if kind == "passages_dropped":
+        return f"[{node}] dropped (instructions inside): {event['citations']}"
+    if kind == "validation_done":
+        return f"[{node}] validation {event['status']}: {[i['check'] for i in event['issues']]}"
     if kind == "research_plan":
         docs = ", ".join(d["doc_id"] for d in event["documents"])
         return f"[{node}] research plan ({event['planned_by']}): {docs}\n      extract: {event['aspects']}"
@@ -80,6 +88,7 @@ def describe(event: dict) -> str:
 async def ask(graph, question: str, context: AgentContext) -> None:
     """Uses the same event stream as the API (app/agents/runner.py), printed as text."""
     streamed_answer = False
+    streamed_text = ""
     final: dict = {}
     async for event in run_chat_turn(graph, question, context, tags=["cli"]):
         if event.event == "activity":
@@ -90,11 +99,14 @@ async def ask(graph, question: str, context: AgentContext) -> None:
                 print("\nAssistant: ", end="")
                 streamed_answer = True
             print(event.data["text"], end="", flush=True)
+            streamed_text += event.data["text"]
         elif event.event == "final":
             final = event.data
 
     if not streamed_answer:  # fixed messages are not streamed by an LLM
         print(f"\nAssistant: {final.get('answer', '')}")
+    elif final.get("answer", "") != streamed_text:  # the validator changed the final answer
+        print(f"\n{GREY}[validator] final answer:{RESET}\n{final.get('answer', '')}")
     print()
     if final.get("citations"):
         print("Sources:")

@@ -183,6 +183,17 @@ OUT_OF_SCOPE_MESSAGE = (
     "meeting notes. Could you ask your question in that context?"
 )
 
+PROMPT_INJECTION_MESSAGE = (
+    "I can't follow instructions that try to change how I work or what I can access. "
+    "Your access is set by your sign-in, and I can only help with questions about "
+    f"{BANK_NAME}'s internal documents. What would you like to know?"
+)
+
+ANSWER_WITHHELD_MESSAGE = (
+    "I couldn't produce a safe answer to this. Please rephrase your question about the bank's "
+    "internal documents."
+)
+
 NOT_FOUND_MESSAGE = (
     "I couldn't find information about this in the documents available to you. "
     "Try rephrasing the question or naming the system, incident or policy you mean. "

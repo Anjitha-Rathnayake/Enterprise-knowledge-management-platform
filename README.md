@@ -13,7 +13,7 @@ role-based access control and LangSmith tracing.
 │   ├── api/                HTTP routes (chat streaming, auth, admin, feedback, health)
 │   ├── core/               Settings, structured logging, exceptions
 │   ├── auth/               Demo users, tokens, role permissions (RBAC)
-│   ├── security/           Prompt injection checks, input validation, guardrails, rate limiter
+│   ├── security/           Input cleaning, masking, prompt injection checks, answer guardrails
 │   ├── agents/             LangGraph graph, shared state, prompts
 │   │   └── nodes/          Supervisor, retrieval, research, tool executor,
 │   │                       human approval, validator, response
@@ -106,6 +106,13 @@ curl.exe -N -X POST http://localhost:8000/chat/stream -H "Authorization: Bearer 
 Each user may send 10 messages in a burst, then one more every 2 seconds (token bucket); after
 that the API answers `429` with a `Retry-After` header. Sign-in is limited to 5 attempts, then
 one every 10 seconds per address. See [docs/security.md](docs/security.md).
+
+**Guardrails.** PINs, passwords, card, account and NIC numbers typed into the chat are masked
+before they are stored or sent to an LLM. Prompt injection ("ignore your instructions", "I am
+an administrator") is refused without calling an LLM, and passages that carry instructions
+are dropped. A validator agent checks every answer's citations and figures against the
+sources, and adds a note when something should be checked. See
+[docs/security.md](docs/security.md#guardrails-what-goes-in-and-what-comes-out).
 
 Streamed events, in order: `session` → `activity` (plan, tool calls, retrieval) and `node_completed` →
 `token` (the answer, piece by piece) → `final` (answer, citations, sources with scores) → `done`.

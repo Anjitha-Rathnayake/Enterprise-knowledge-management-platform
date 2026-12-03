@@ -10,7 +10,8 @@ Two separate things are passed through the graph:
        supervisor      -> plan, memories, memory_candidates
        retrieval_agent -> retrieved, retrieval
        research_agent  -> retrieved, retrieval, research   (questions spanning many documents)
-       response_agent  -> answer, citations, messages
+       response_agent  -> answer, citations, messages, answered_by
+       validator       -> validation (and answer, citations, messages if it changes the answer)
        memory_agent    -> summary, summarized_count
    "messages" keeps the conversation. Its add_messages reducer APPENDS new messages instead of
    replacing the list, so earlier turns are kept. "summary" and "summarized_count" belong to
@@ -79,7 +80,9 @@ class QueryPlan(SupervisorDecision):
     """The supervisor's decision plus what the code adds to it."""
 
     reference_ids: list[str] = Field(default_factory=list, description="IDs found in the question by pattern matching.")
-    planned_by: Literal["llm", "fallback"] = "llm"
+    planned_by: Literal["llm", "fallback", "guardrail"] = "llm"
+    # Set when a guardrail decided the plan instead of the LLM, e.g. "prompt_injection".
+    guardrail: str | None = None
 
     def search_filters(self) -> SearchFilters | None:
         """The LLM's filters as validated SearchFilters. Invalid filters are dropped, not trusted."""
@@ -128,6 +131,14 @@ class ResearchReport(BaseModel):
         return bool(self.failed)
 
 
+class ValidationReport(BaseModel):
+    """What the validator found in the answer (app/security/guardrails.py)."""
+
+    status: Literal["passed", "flagged", "blocked", "skipped"]
+    issues: list[dict] = Field(default_factory=list)  # {"check", "detail"}
+    note_added: bool = False
+
+
 class Citation(BaseModel):
     doc_id: str
     section: str
@@ -143,7 +154,9 @@ class AgentState(TypedDict, total=False):
     retrieval: RetrievalReport | None
     research: ResearchReport | None
     answer: str
+    answered_by: Literal["llm", "fixed"]  # fixed: a prepared message, no LLM involved
     citations: list[Citation]
+    validation: ValidationReport | None
     # Long-term memory: what is known about this user, and what to remember from this turn.
     memories: list[str]
     memory_candidates: list[str]
@@ -165,7 +178,9 @@ def new_turn(question: str) -> dict:
         "retrieval": None,
         "research": None,
         "answer": "",
+        "answered_by": "fixed",
         "citations": [],
+        "validation": None,
         "memories": [],
         "memory_candidates": [],
     }

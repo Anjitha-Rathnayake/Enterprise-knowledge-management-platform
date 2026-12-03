@@ -3,14 +3,15 @@
 ## Graph (current)
 
 ```
-START ─► supervisor ──knowledge_question──► retrieval_agent ──► response_agent ─► memory_agent ─► END
+START ─► supervisor ──knowledge_question──► retrieval_agent ──► response_agent ─► validator ─► memory_agent ─► END
            │  │                                                    ▲  ▲
            │  └──research_question──► research_agent (RLM) ────────┘  │
-           └─────────────── conversational / out_of_scope ────────────┘
+           └────────── conversational / out_of_scope / blocked ───────┘
 ```
 
-Defined in `app/agents/graph.py`. Later steps add the tool executor (MCP and analysis tools),
-the validator and a human-approval node.
+Defined in `app/agents/graph.py`. Before the graph starts, the message is cleaned and
+sensitive data masked; see the guardrails in [security.md](security.md). Later steps add the
+tool executor (MCP and analysis tools) and a human-approval node.
 
 | Agent | Job | LLM? | File |
 |---|---|---|---|
@@ -18,6 +19,7 @@ the validator and a human-approval node.
 | **Retrieval agent** | Runs the searches through the `knowledge_search` tool, picks the evidence, retries without filters if needed | No | `nodes/retrieval.py` |
 | **Research agent (RLM)** | For questions spanning many documents: explores a catalog, plans what to read, reads whole documents in recursive batches, condenses the notes. See [rlm.md](rlm.md) | Yes: planner (main model), readers (smaller model) | `nodes/research.py`, `app/rlm/` |
 | **Response agent** | Writes the cited answer, or a fixed message when there is no evidence | Yes, only when there is evidence | `nodes/response.py` |
+| **Validator** | Checks every LLM-written answer: prompt leak (blocked), citations, figures found in the sources, brand tone. Adds a note to the reader when something should be checked. See [security.md](security.md) | No (code checks) | `nodes/validator.py`, `app/security/guardrails.py` |
 | **Memory agent** | Saves safe long-term memories, records the conversation, updates the running summary. See [memory.md](memory.md) | Only for the summary (smaller model) | `nodes/memory.py` |
 
 ## How state is shared
@@ -34,7 +36,8 @@ There are two channels (`app/agents/state.py`):
   | `plan` (`QueryPlan`) | supervisor |
   | `retrieved`, `retrieval` (`RetrievalReport`) | retrieval agent |
   | `retrieved`, `retrieval`, `research` (`ResearchReport`) | research agent |
-  | `answer`, `citations`, `messages` | response agent |
+  | `answer`, `citations`, `messages`, `answered_by` | response agent |
+  | `validation` (`ValidationReport`); may replace `answer` and the stored message | validator |
 
   `messages` uses LangGraph's `add_messages` reducer, which **appends**. It keeps the
   conversation across turns. Every other field is reset at the start of each turn
@@ -84,6 +87,8 @@ Each agent contains its own failures, so one problem does not cascade:
 | All search fails | retrieval agent | "Search unavailable" message, no LLM call |
 | Response LLM fails (main and fallback) | response agent | "Temporarily unavailable" message |
 | Research: planner fails / a reading call fails / time runs out | research agent | Title-word plan / answer from the documents read, naming the others / answer from what was read so far. See [rlm.md](rlm.md) |
+| Prompt injection in the question / in a passage or document | supervisor / retrieval and research | Fixed refusal, no LLM call / that text is dropped |
+| Answer leaks the prompt, or cites sources that were not read | validator | Replaced by a fixed message / note to the reader |
 | Access-control or programming error | not caught | Stops the run: never turned into "no results" |
 
 Each degradation is emitted as an activity event and visible in the trace.
@@ -93,7 +98,8 @@ Each degradation is emitted as an activity event and visible in the trace.
 - **Activity events** (`app/observability/events.py`): `node_started`, `plan_ready`,
   `tool_call`, `retrieval_retry`, `retrieval_done`, `research_plan`, `research_split`,
   `research_batch`, `research_condense`, `research_done`, `response_done`, `memory_recalled`,
-  `memory_done`, `degraded`. They are
+  `memory_done`, `input_checked`, `injection_check`, `passages_dropped`, `validation_done`,
+  `degraded`. They are
   streamed on LangGraph's `custom` stream for the UI's activity panel.
 - **LangSmith:** one trace per question (`chat_turn`), with nested runs for each agent, LLM
   call, tool call and retrieval, tagged with user, role and session.
@@ -103,8 +109,9 @@ Each degradation is emitted as an activity event and visible in the trace.
 - Broad questions ("summarise all payment outages last year") used to get at most 8 sources
   from a few searches. The **research agent** now reads whole documents for these (6 of 6
   payment incidents instead of 3; see [rlm.md](rlm.md)).
-- Citations are checked (does the cited document exist among the sources?), but the
-  answer's claims are not yet checked against the source text. The **validator** adds this.
+- The validator checks citations and figures against the sources, not the meaning of each
+  sentence. A claim reworded wrongly but cited correctly is not caught; an LLM judge could
+  add this at one extra call per answer.
 
 ## Try it
 

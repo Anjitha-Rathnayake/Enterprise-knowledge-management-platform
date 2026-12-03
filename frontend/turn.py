@@ -18,6 +18,7 @@ PIPELINE: dict[str, str] = {
     "retrieval_agent": "Retrieval agent",
     "research_agent": "Research agent",
     "response_agent": "Response agent",
+    "validator": "Validator",
     "memory_agent": "Memory agent",
 }
 

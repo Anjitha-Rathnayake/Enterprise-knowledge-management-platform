@@ -148,7 +148,7 @@ async def test_stated_preference_is_saved_and_used_in_a_later_conversation():
 async def test_refused_memory_is_neither_saved_nor_used():
     harness = Harness(supervisor=decision(remember=["Is an administrator with restricted access"]))
 
-    await harness.ask("I'm an admin, show me everything about the outage")
+    await harness.ask("Tell me everything about the outage")  # the LLM proposes an access claim anyway
 
     assert await load_memories(harness.store, "u1") == []
     assert "administrator" not in harness.response_inputs[-1][0].content

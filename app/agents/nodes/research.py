@@ -37,6 +37,7 @@ from app.rlm.explorer import DocumentLibrary, as_sources, narrow
 from app.rlm.planner import plan_research
 from app.rlm.recursive_agent import ReadingProgress, RecursiveReader
 from app.rlm.sandbox import ResearchLimits
+from app.security.input_validation import contains_injection
 from app.tools.registry import authorize_tool_call
 
 log = get_logger(__name__)
@@ -82,6 +83,12 @@ def make_research_node(planner_llm: Runnable, reader_llm: Runnable, library: Doc
 
         # 3. Read: whole documents, split into batches recursively. read() re-checks access.
         documents = [doc for doc_id in research_plan.documents if (doc := library.read(doc_id, context.role))]
+        injected = [d.metadata.doc_id for d in documents if contains_injection(d.body)]
+        if injected:  # guardrail: never give an LLM a document that carries instructions for it
+            log.warning("injected_documents_dropped", count=len(injected))
+            emit_event("passages_dropped", NODE, citations=injected,
+                       reason="These documents contain instructions for the assistant, so they were not read")
+            documents = [d for d in documents if d.metadata.doc_id not in injected]
         texts = [document_text(document, limits.document_chars) for document in documents]
         progress = ReadingProgress()
         reader = RecursiveReader(reader_llm, limits, NODE)

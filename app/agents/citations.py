@@ -17,6 +17,11 @@ from app.retrieval.models import RetrievedChunk
 _CITATION = re.compile(r"[\[【]\s*([A-Z0-9][A-Z0-9-]{2,40})\s*:\s*([^\]】\n]{1,120}?)\s*[\]】]")
 
 
+def strip_citations(text: str) -> str:
+    """The text without its [DOC-ID: Section] citations."""
+    return _CITATION.sub(" ", text)
+
+
 def normalize_citations(text: str) -> str:
     """【INC-1: Root Cause】 -> [INC-1: Root Cause]"""
     return _CITATION.sub(lambda match: f"[{match.group(1)}: {match.group(2)}]", text)

@@ -4,6 +4,7 @@ How the answer is produced depends on the situation:
 
 | Situation                         | Answer                                     | LLM called? |
 |-----------------------------------|--------------------------------------------|-------------|
+| prompt injection (guardrail)      | fixed refusal                              | no          |
 | out_of_scope question             | fixed, brand-safe message                  | no          |
 | conversational (hi, thanks, help) | short reply from the conversational prompt | yes         |
 | search unavailable                | fixed "temporarily unavailable" message    | no          |
@@ -15,7 +16,8 @@ How the answer is produced depends on the situation:
 
 Fixed messages are used whenever there is no evidence to answer from: if the LLM is never
 asked, it cannot make something up. Citations in the answer are extracted and checked
-against the retrieved sources.
+against the retrieved sources, and sensitive data (card numbers, secrets) is masked before
+the answer is stored. The validator agent then checks the answer (validator.py).
 """
 
 from langchain_core.messages import AIMessage, SystemMessage
@@ -28,6 +30,7 @@ from app.agents.prompts import (
     LLM_UNAVAILABLE_MESSAGE,
     NOT_FOUND_MESSAGE,
     OUT_OF_SCOPE_MESSAGE,
+    PROMPT_INJECTION_MESSAGE,
     RESEARCH_RESPONSE_PROMPT,
     RESPONSE_PROMPT,
     SEARCH_UNAVAILABLE_MESSAGE,
@@ -42,6 +45,7 @@ from app.core.exceptions import LLMServiceError
 from app.core.logging import get_logger
 from app.llm.client import ainvoke_llm, model_used
 from app.observability.events import emit_event
+from app.security.sensitive_data import mask_sensitive
 
 log = get_logger(__name__)
 
@@ -50,7 +54,7 @@ NODE = "response_agent"
 
 def _fixed_answer(text: str, reason: str) -> dict:
     emit_event("response_done", NODE, mode="fixed_message", reason=reason, citations=[])
-    return {"answer": text, "citations": [], "messages": [AIMessage(text)]}
+    return {"answer": text, "citations": [], "messages": [AIMessage(text)], "answered_by": "fixed"}
 
 
 def make_response_node(llm: Runnable, settings: Settings):
@@ -61,6 +65,8 @@ def make_response_node(llm: Runnable, settings: Settings):
         retrieval = state.get("retrieval")
         background = user_context(state.get("memories", []), state.get("summary", ""))
 
+        if plan is not None and plan.guardrail == "prompt_injection":
+            return _fixed_answer(PROMPT_INJECTION_MESSAGE, "prompt_injection")
         if plan is None or plan.intent == "out_of_scope":
             return _fixed_answer(OUT_OF_SCOPE_MESSAGE, "out_of_scope")
         research = state.get("research")
@@ -87,7 +93,9 @@ def make_response_node(llm: Runnable, settings: Settings):
         except LLMServiceError:
             return _fixed_answer(LLM_UNAVAILABLE_MESSAGE, "llm_unavailable")
 
-        answer = normalize_citations(str(reply.content)).strip()
+        # Masked before it is stored: an answer quoting a document may contain a card number.
+        masked = mask_sensitive(normalize_citations(str(reply.content)).strip())
+        answer = masked.text
         citations = extract_citations(answer, chunks)
         emit_event(
             "response_done",
@@ -96,10 +104,11 @@ def make_response_node(llm: Runnable, settings: Settings):
             model=model_used(reply),
             citations=[citation.model_dump() for citation in citations],
             unverified_citations=[f"{c.doc_id}: {c.section}" for c in citations if not c.verified],
+            masked=masked.kinds,
         )
         # The citations travel with the message, so a reopened conversation can still show
         # them. response_metadata is never sent back to the LLM provider.
         message = AIMessage(answer, response_metadata={"citations": [c.model_dump() for c in citations]})
-        return {"answer": answer, "citations": citations, "messages": [message]}
+        return {"answer": answer, "citations": citations, "messages": [message], "answered_by": "llm"}
 
     return response_agent

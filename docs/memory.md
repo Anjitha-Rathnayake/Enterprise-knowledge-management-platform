@@ -116,10 +116,10 @@ Anyone holding personal data should offer this, and most data protection rules r
 
 ## Known limitations and next steps
 
-- **Messages are stored as typed.** A user who types a PIN into the chat will not have it
-  remembered as a memory, but the message stays in the conversation history until the
-  conversation is deleted. The security step (guardrails) adds masking of such data before
-  storage.
+- **Sensitive data is masked before storage, by pattern.** A PIN, password, card, account or
+  NIC number typed into the chat is masked before the message is stored or sent to an LLM
+  (see [security.md](security.md#guardrails-what-goes-in-and-what-comes-out)). Data the
+  patterns do not recognise, such as a name or a number written in words, is stored as typed.
 - **No automatic expiry.** Conversations and memories stay until deleted. A real deployment would
   set retention periods (e.g. delete conversations after 90 days), matching the bank's records policy.
 - **One API instance.** SQLite files suit one server. Several instances would share a database
