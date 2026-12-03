@@ -14,16 +14,16 @@ import asyncio
 import sys
 import uuid
 
-from langchain_core.messages import AIMessageChunk
 from langchain_core.tracers.langchain import wait_for_all_tracers
 
-from app.agents.graph import RESPONSE, build_graph, create_memory_checkpointer, open_agent_dependencies
-from app.agents.state import AgentContext, new_turn
+from app.agents.graph import build_graph, create_memory_checkpointer, open_agent_dependencies
+from app.agents.runner import run_chat_turn
+from app.agents.state import AgentContext
 from app.auth.rbac import Role
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import setup_logging
-from app.observability.tracing import configure_tracing, run_config
+from app.observability.tracing import configure_tracing
 from scripts import use_utf8_output
 
 GREY, RESET = "\033[90m", "\033[0m"
@@ -58,33 +58,29 @@ def describe(event: dict) -> str:
 
 
 async def ask(graph, question: str, context: AgentContext) -> None:
-    config = run_config("chat_turn", user_id=context.user_id, role=context.role.value, session_id=context.session_id, tags=["cli"])
-    config["configurable"] = {"thread_id": context.session_id}
-
+    """Uses the same event stream as the API (app/agents/runner.py), printed as text."""
     streamed_answer = False
-    async for mode, chunk in graph.astream(
-        new_turn(question), config=config, context=context, stream_mode=["custom", "messages"]
-    ):
-        if mode == "custom":
+    final: dict = {}
+    async for event in run_chat_turn(graph, question, context, tags=["cli"]):
+        if event.event == "activity":
             prefix = "\n" if streamed_answer else ""
-            print(f"{prefix}{GREY}  · {describe(chunk)}{RESET}", flush=True)
-        elif mode == "messages":
-            message, metadata = chunk
-            if metadata.get("langgraph_node") == RESPONSE and isinstance(message, AIMessageChunk) and message.content:
-                if not streamed_answer:
-                    print("\nAssistant: ", end="")
-                    streamed_answer = True
-                print(message.content, end="", flush=True)
+            print(f"{prefix}{GREY}  · {describe(event.data)}{RESET}", flush=True)
+        elif event.event == "token":
+            if not streamed_answer:
+                print("\nAssistant: ", end="")
+                streamed_answer = True
+            print(event.data["text"], end="", flush=True)
+        elif event.event == "final":
+            final = event.data
 
-    state = (await graph.aget_state(config)).values
     if not streamed_answer:  # fixed messages are not streamed by an LLM
-        print(f"\nAssistant: {state['answer']}")
+        print(f"\nAssistant: {final.get('answer', '')}")
     print()
-    if state.get("citations"):
+    if final.get("citations"):
         print("Sources:")
-        for citation in state["citations"]:
-            mark = "✓" if citation.verified else "✗ not among retrieved sources"
-            print(f"  {mark} [{citation.doc_id}: {citation.section}] {citation.title or ''}")
+        for citation in final["citations"]:
+            mark = "✓" if citation["verified"] else "✗ not among retrieved sources"
+            print(f"  {mark} [{citation['doc_id']}: {citation['section']}] {citation.get('title') or ''}")
     print()
 
 

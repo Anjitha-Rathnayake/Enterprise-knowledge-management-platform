@@ -36,8 +36,10 @@ class Settings(BaseSettings):
     llm_model: str = "openai/gpt-oss-120b"
     llm_fallback_model: str = "openai/gpt-oss-20b"
     llm_api_key: SecretStr | None = None
-    llm_timeout_seconds: float = 60.0
-    llm_max_retries: int = 2  # retries on the same model before switching to the fallback
+    # Budget: (1 + retries) x timeout on the main model must leave time for the fallback model
+    # inside CHAT_TIMEOUT_SECONDS (120). 2 x 30s = 60s, so the fallback still gets its turn.
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 1  # retries on the same model before switching to the fallback
     # Low temperature: answers about policies and incidents should be factual and repeatable.
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
     llm_max_tokens: int = 2048
@@ -72,6 +74,8 @@ class Settings(BaseSettings):
     agent_max_search_queries: int = Field(default=3, ge=1, le=5)  # searches per question
     agent_max_sources: int = Field(default=8, ge=1, le=20)  # chunks given to the response agent
     agent_history_messages: int = Field(default=6, ge=0, le=20)  # earlier messages the agents see
+    chat_timeout_seconds: float = 120.0  # a whole chat turn is stopped after this long
+    chat_max_message_chars: int = 2000
     chunk_max_chars: int = 1500
 
     # --- Observability (LangSmith) ---

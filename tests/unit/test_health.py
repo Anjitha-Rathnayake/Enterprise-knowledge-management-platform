@@ -21,8 +21,9 @@ async def test_readiness_is_degraded_when_keys_are_missing(client):
     assert set(body["missing_configuration"]) == {"LLM_API_KEY", "PINECONE_API_KEY", "LANGSMITH_API_KEY"}
 
 
-async def test_readiness_is_ready_when_all_keys_are_set(client, use_settings):
+async def test_readiness_is_ready_when_all_keys_are_set_and_agents_built(app, client, use_settings):
     use_settings(**ALL_KEYS)
+    app.state.agent_graph = object()  # stands in for the graph built at startup
 
     response = await client.get("/health/ready")
 

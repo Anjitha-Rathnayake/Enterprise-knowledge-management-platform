@@ -22,7 +22,7 @@ from app.main import create_app
 
 def make_settings(**overrides: object) -> Settings:
     """Settings with no API keys unless a test passes them in."""
-    return Settings(_env_file=None, app_env="test", **overrides)  # type: ignore[arg-type]
+    return Settings(_env_file=None, **({"app_env": "test"} | overrides))  # type: ignore[arg-type]
 
 
 @pytest.fixture

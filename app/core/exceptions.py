@@ -87,6 +87,24 @@ class MCPServiceError(AppError):
     default_message = "The enterprise data service is temporarily unavailable."
 
 
+class AssistantUnavailableError(AppError):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "ASSISTANT_UNAVAILABLE"
+    default_message = "The assistant is not available right now. Please try again later."
+
+
+class NotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    error_code = "NOT_FOUND"
+    default_message = "The requested item was not found."
+
+
+class ChatTimeoutError(AppError):
+    status_code = status.HTTP_504_GATEWAY_TIMEOUT
+    error_code = "CHAT_TIMEOUT"
+    default_message = "The answer took too long. Please try again or ask a narrower question."
+
+
 class ToolTimeoutError(AppError):
     status_code = status.HTTP_504_GATEWAY_TIMEOUT
     error_code = "TOOL_TIMEOUT"
@@ -96,12 +114,17 @@ class ToolTimeoutError(AppError):
 # --- Handlers ---
 
 
-def _error_body(code: str, message: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+def error_details(code: str, message: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The inside of an error response. Also used for "error" events in streamed responses."""
     request_id = structlog.contextvars.get_contextvars().get("request_id")
     body: dict[str, Any] = {"code": code, "message": message, "request_id": request_id}
     if extra:
         body.update(extra)
-    return {"error": body}
+    return body
+
+
+def _error_body(code: str, message: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"error": error_details(code, message, extra)}
 
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:

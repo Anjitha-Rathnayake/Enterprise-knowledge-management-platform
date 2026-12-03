@@ -39,8 +39,8 @@ model's error, then the fallback model's answer.
 | `LLM_TEMPERATURE` | 0.1 | Factual, repeatable answers about policies and incidents |
 | `LLM_REASONING_EFFORT` | low | Fast answers within free-tier token limits |
 | `LLM_MAX_TOKENS` | 2048 | Enough for detailed answers, limits runaway output |
-| `LLM_TIMEOUT_SECONDS` | 60 | A stuck call fails instead of hanging the chat |
-| `LLM_MAX_RETRIES` | 2 | Retries on the same model before switching to the fallback |
+| `LLM_TIMEOUT_SECONDS` | 30 | A stuck call fails instead of hanging the chat |
+| `LLM_MAX_RETRIES` | 1 | Retries on the same model before switching to the fallback. 2 attempts x 30s leaves the fallback time inside the 120s chat limit |
 
 ## Embeddings: llama-text-embed-v2
 

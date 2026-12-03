@@ -85,7 +85,7 @@ def test_real_chat_model_gets_settings():
 
     assert model.model_name == "openai/gpt-oss-120b"
     assert model.temperature == 0.1
-    assert model.max_retries == 2
+    assert model.max_retries == 1
     assert model.reasoning_effort == "low"
 
 

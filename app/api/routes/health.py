@@ -7,13 +7,13 @@ Two separate checks, as is standard for services run in containers:
                  Returns 200 with status "degraded" rather than failing, because the app can
                  still answer some requests when a dependency is down (graceful degradation).
 
-For now readiness checks configuration only. Live checks of Groq, Pinecone and the MCP
-server are added in the steps that build those clients.
+Readiness checks configuration and whether the agent graph was built at startup. Live checks
+of Groq, Pinecone and the MCP server can be added here.
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.api.schemas import HealthResponse, ReadinessResponse
 from app.core.config import Settings, get_settings
@@ -29,12 +29,13 @@ async def liveness(settings: SettingsDep) -> HealthResponse:
 
 
 @router.get("/ready", response_model=ReadinessResponse, summary="Readiness check")
-async def readiness(settings: SettingsDep) -> ReadinessResponse:
+async def readiness(request: Request, settings: SettingsDep) -> ReadinessResponse:
     missing = settings.missing_secrets()
     checks = {
         "llm_configured": "LLM_API_KEY" not in missing,
         "vector_store_configured": "PINECONE_API_KEY" not in missing,
         "tracing_configured": "LANGSMITH_API_KEY" not in missing,
+        "agents_ready": getattr(request.app.state, "agent_graph", None) is not None,
     }
     return ReadinessResponse(
         status="ready" if all(checks.values()) else "degraded",

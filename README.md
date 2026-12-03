@@ -71,3 +71,23 @@ See [docs/agents.md](docs/agents.md) for the agent design.
 uvicorn app.main:app --reload     # then open http://localhost:8000/docs
 pytest                            # run the tests
 ```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /chat/stream` | Ask a question. The answer and the agents' activity arrive live as Server-Sent Events |
+| `POST /chat` | The same, returned as one JSON response |
+| `GET /chat/sessions/{session_id}` | The messages of one of your conversations |
+| `GET /chat/me` | Who you are logged in as, and your role |
+| `GET /health`, `GET /health/ready` | Liveness, and readiness of each dependency |
+
+Demo users (until login is added in step 8, send the user ID in the `X-User-Id` header):
+`viewer.demo` (viewer), `analyst.demo` (analyst), `admin.demo` (administrator).
+
+```powershell
+curl.exe -N -X POST http://localhost:8000/chat/stream -H "X-User-Id: analyst.demo" -H "Content-Type: application/json" -d '{\"message\": \"What caused INC-2026-014?\"}'
+```
+
+Streamed events, in order: `session` → `activity` (plan, tool calls, retrieval) and `node_completed` →
+`token` (the answer, piece by piece) → `final` (answer, citations, sources with scores) → `done`.
+If something fails after streaming has started, an `error` event is sent before `done`.
+To continue a conversation, send the `session_id` from the `session` event with the next message.

@@ -1,12 +1,15 @@
 """Pydantic request and response models for the API.
 
-Response models document the API (they appear in /docs) and guarantee the shape
-of what the server returns.
+Request models validate user input before any agent runs (input validation): length limits,
+allowed characters for IDs, and no unknown fields. Response models document the API
+(they appear in /docs) and guarantee the shape of what the server returns.
 """
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
 
 class HealthResponse(BaseModel):
@@ -24,3 +27,69 @@ class ReadinessResponse(BaseModel):
     status: Literal["ready", "degraded"]
     checks: dict[str, bool] = Field(description="Each dependency and whether it is available.")
     missing_configuration: list[str] = Field(default_factory=list)
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # unknown fields are rejected, not ignored
+
+    message: str = Field(min_length=1, max_length=2000, description="The user's question.")
+    session_id: str | None = Field(
+        default=None,
+        pattern=SESSION_ID_PATTERN,
+        description="Continue this conversation. Leave empty to start a new one.",
+    )
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("message must not be blank")
+        return value
+
+
+class CitationOut(BaseModel):
+    doc_id: str
+    section: str
+    title: str | None = None
+    verified: bool
+
+
+class SourceOut(BaseModel):
+    citation: str
+    doc_id: str
+    title: str
+    section: str
+    document_type: str
+    access_level: str
+    created_date: str
+    score: float
+    dense_score: float | None = None
+    keyword_score: float | None = None
+    text: str
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    answer: str
+    intent: str | None = None
+    citations: list[CitationOut] = Field(default_factory=list)
+    sources: list[SourceOut] = Field(default_factory=list)
+    retrieval: dict | None = None
+
+
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class SessionHistory(BaseModel):
+    session_id: str
+    messages: list[HistoryMessage]
+
+
+class UserOut(BaseModel):
+    user_id: str
+    display_name: str
+    role: str
+    department: str
