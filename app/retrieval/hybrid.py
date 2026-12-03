@@ -20,6 +20,7 @@ marked partial. Only if every namespace fails is a VectorStoreError raised.
 import asyncio
 from typing import Any, Protocol
 
+from langsmith import traceable
 from pinecone import PineconeAsyncio
 
 from app.auth.rbac import Role, allowed_access_levels
@@ -69,6 +70,12 @@ class HybridRetriever:
         self._top_k = top_k
         self._max_chunks_per_doc = max_chunks_per_doc
 
+    @traceable(
+        run_type="retriever",
+        name="hybrid_search",
+        process_inputs=lambda inputs: _trace_inputs(inputs),
+        process_outputs=lambda output: _trace_outputs(output),
+    )
     async def search(
         self,
         query: str,
@@ -136,6 +143,44 @@ class HybridRetriever:
             partial=result.is_partial,
         )
         return result
+
+
+def _trace_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
+    """What LangSmith shows as this search's input (without the retriever object itself)."""
+    filters = inputs.get("filters")
+    return {
+        "query": inputs.get("query"),
+        "role": str(inputs.get("role")),
+        "filters": filters.model_dump(exclude_none=True, mode="json") if filters else None,
+        "top_k": inputs.get("top_k"),
+    }
+
+
+def _trace_outputs(output: Any) -> dict[str, Any]:
+    """Results in LangSmith's retriever format, so the trace shows each document and its scores."""
+    if not isinstance(output, SearchResult):
+        return {"output": output}
+    return {
+        "documents": [
+            {
+                "type": "Document",
+                "page_content": chunk.text,
+                "metadata": {
+                    "citation": chunk.citation,
+                    "title": chunk.title,
+                    "access_level": chunk.access_level,
+                    "score": round(chunk.score, 4),
+                    "dense_score": round(chunk.dense_score, 4) if chunk.dense_score is not None else None,
+                    "keyword_score": round(chunk.sparse_score, 4) if chunk.sparse_score is not None else None,
+                },
+            }
+            for chunk in output.chunks
+        ],
+        "alpha": output.alpha,
+        "keyword_weights": output.keyword_weights,
+        "namespaces_searched": output.namespaces_searched,
+        "failed_namespaces": output.failed_namespaces,
+    }
 
 
 def limit_per_document(chunks: list[RetrievedChunk], max_per_doc: int) -> list[RetrievedChunk]:

@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     llm_fallback_model: str = "openai/gpt-oss-20b"
     llm_api_key: SecretStr | None = None
     llm_timeout_seconds: float = 60.0
+    llm_max_retries: int = 2  # retries on the same model before switching to the fallback
+    # Low temperature: answers about policies and incidents should be factual and repeatable.
+    llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+    llm_max_tokens: int = 2048
+    # gpt-oss models "think" before answering. "low" keeps answers fast and within the
+    # free tier's token limits; raise it for harder analysis.
+    llm_reasoning_effort: Literal["low", "medium", "high"] = "low"
 
     # --- Embeddings and vector database (Pinecone) ---
     embedding_model: str = "llama-text-embed-v2"

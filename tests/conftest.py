@@ -4,9 +4,14 @@ Tests never read the real .env: each test builds its own Settings, so results do
 depend on whose machine runs them, and no real API keys are needed.
 """
 
+import os
 from collections.abc import AsyncIterator, Callable
 
-import httpx
+# Tests must never send traces to LangSmith. Environment variables take priority over .env,
+# so this switches tracing off even though the developer's .env turns it on.
+os.environ["LANGSMITH_TRACING"] = "false"
+
+import httpx  # noqa: E402  (imports after the environment is set on purpose)
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr

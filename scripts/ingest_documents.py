@@ -14,9 +14,11 @@ from app.core.exceptions import AppError
 from app.core.logging import setup_logging
 from app.ingestion.loaders import DocumentLoadError
 from app.ingestion.pipeline import run_ingestion
+from scripts import use_utf8_output
 
 
 def main() -> int:
+    use_utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reset", action="store_true", help="delete existing records before loading")
     args = parser.parse_args()

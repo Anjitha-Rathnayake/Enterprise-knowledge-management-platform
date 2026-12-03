@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.core.middleware import register_middleware
+from app.observability.tracing import configure_tracing
 
 log = get_logger(__name__)
 
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(level=settings.log_level, log_format=settings.log_format)
+    configure_tracing(settings)
 
     app = FastAPI(
         title=settings.app_name,

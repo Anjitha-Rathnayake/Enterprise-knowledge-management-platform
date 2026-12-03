@@ -50,6 +50,8 @@ copy .env.example .env      # then add your API keys
 ```powershell
 python -m scripts.ingest_documents --reset
 python -m scripts.search "What was the root cause of the payment gateway outage?" --role analyst
+python -m scripts.llm_check --with-search "What caused the payment gateway outage?"
+python -m scripts.llm_check --break-primary     # main model fails, fallback answers
 ```
 
 See [docs/retrieval.md](docs/retrieval.md) for how hybrid search works.

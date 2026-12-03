@@ -13,14 +13,18 @@ import asyncio
 import sys
 from datetime import date
 
+from langchain_core.tracers.langchain import wait_for_all_tracers
+
 from app.auth.rbac import Role
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import setup_logging
+from app.observability.tracing import configure_tracing
 from app.retrieval.filters import SearchFilters
 from app.retrieval.hybrid import build_hybrid_retriever
 from app.retrieval.models import SearchResult
 from app.retrieval.vector_store import create_pinecone_client
+from scripts import use_utf8_output
 
 
 async def run_search(args: argparse.Namespace) -> SearchResult:
@@ -57,6 +61,7 @@ def print_result(result: SearchResult) -> None:
 
 
 def main() -> int:
+    use_utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("query")
     parser.add_argument("--role", choices=[role.value for role in Role], default=Role.ANALYST.value)
@@ -70,6 +75,7 @@ def main() -> int:
 
     settings = get_settings()
     setup_logging("WARNING", settings.log_format)  # keep the output readable
+    configure_tracing(settings)
     try:
         print_result(asyncio.run(run_search(args)))
     except AppError as exc:
@@ -78,6 +84,8 @@ def main() -> int:
     except ValueError as exc:  # invalid filter values
         print(f"Invalid search options: {exc}", file=sys.stderr)
         return 1
+    finally:
+        wait_for_all_tracers()  # send buffered traces before exiting
     return 0
 
 

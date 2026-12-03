@@ -11,10 +11,9 @@ pyyaml
 
 # Agents and LLM
 langgraph
-langchain
 langchain-core
+langchain-groq
 langsmith
-# Add the provider package once the model is chosen, e.g. langchain-anthropic or langchain-openai
 
 # Retrieval (Pinecone SDK, includes async client and hosted embeddings)
 pinecone
