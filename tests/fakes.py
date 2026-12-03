@@ -22,6 +22,9 @@ from app.retrieval.models import RetrievedChunk, SearchResult
 from app.rlm.explorer import DocumentLibrary
 from app.rlm.planner import ResearchPlan
 from app.tools.knowledge_search import make_knowledge_search_tool
+from app.tools.mcp_client import McpClient, make_mcp_tools
+from app.tools.python_analysis import make_python_analysis_tool
+from mcp_server.server import server as mcp_server
 from tests.conftest import make_settings
 
 
@@ -129,6 +132,9 @@ class Harness:
         research_planner=None,
         reader=None,
         documents=None,
+        tool_calls=None,
+        mcp=None,
+        tool_llm=None,
     ):
         self.retriever = retriever or FakeRetriever()
         self.response_llm = FakeListChatModel(responses=[answer] * 50)
@@ -144,6 +150,18 @@ class Harness:
             return (research_planner or fake_planner)(messages)
 
         self.library = documents if documents is not None else library()
+
+        # Tool agent: the real MCP tools, talking MCP to the real server object in-process
+        # (no subprocess), and the real analysis tool. tool_calls: what the "LLM" chooses.
+        self.tool_calls = tool_calls or []
+        tools = [*make_mcp_tools(mcp or McpClient(mcp_server, timeout_seconds=10)),
+                 make_python_analysis_tool(self.library)]
+
+        def choose_tools(messages):
+            if any(m.type == "tool" for m in messages):  # results are in: nothing more to call
+                return AIMessage("Done.")
+            calls = self.tool_calls(messages) if callable(self.tool_calls) else self.tool_calls
+            return AIMessage("", tool_calls=[{"name": n, "args": a, "id": f"c{i}"} for i, (n, a) in enumerate(calls)])
         self.response_calls = 0
         self.response_inputs: list = []  # the messages each response LLM call received
         self.store = store if store is not None else InMemoryStore()
@@ -162,6 +180,8 @@ class Harness:
             small_llm=RunnableLambda(small),
             research_planner_llm=RunnableLambda(plan),
             knowledge_search=make_knowledge_search_tool(self.retriever),
+            tool_llm=RunnableLambda(tool_llm or choose_tools),
+            tools=tools,
             library=self.library,
         )
         self.graph = build_graph(deps, checkpointer=checkpointer or create_memory_checkpointer(), store=self.store)

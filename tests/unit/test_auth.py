@@ -88,7 +88,7 @@ async def test_me_lists_access_levels_and_tools(client):
 
     body = response.json()
     assert body["access_levels"] == ["internal"]
-    assert body["allowed_tools"] == ["document_research", "knowledge_search"]
+    assert body["allowed_tools"] == ["document_research", "knowledge_search", "service_status"]
 
 
 # --- Tokens ---
@@ -196,7 +196,7 @@ def test_tools_are_denied_by_default():
 
 
 def test_tool_permissions_by_role():
-    assert allowed_tools(Role.VIEWER) == ["document_research", "knowledge_search"]
+    assert allowed_tools(Role.VIEWER) == ["document_research", "knowledge_search", "service_status"]
     assert "python_analysis" in allowed_tools(Role.ANALYST)
 
 

@@ -99,7 +99,13 @@ are never retrieved, so they can never reach the LLM or appear in an answer.
 | Tool | viewer | analyst | administrator |
 |---|---|---|---|
 | `knowledge_search` | ✅ | ✅ | ✅ |
+| `document_research` (research agent) | ✅ | ✅ | ✅ |
+| `service_status` (MCP) | ✅ | ✅ | ✅ |
+| `employee_directory` (MCP: staff contact details) | | ✅ | ✅ |
+| `incident_record` (MCP: live tickets) | | ✅ | ✅ |
 | `python_analysis` | | ✅ | ✅ |
+
+Document-reading tools still only see the access levels the role allows. See [tools.md](tools.md).
 
 The check runs **inside every tool**, not only when the agents choose tools. A tool called by
 mistake (a bug, or a plan manipulated by prompt injection) still refuses.

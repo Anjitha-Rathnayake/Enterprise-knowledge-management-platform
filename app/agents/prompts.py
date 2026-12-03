@@ -29,6 +29,9 @@ Decide the intent:
 - research_question: needs MANY documents read and combined: summarise, compare, list all,
   count, or find trends or patterns across incidents, policies or a period
   (e.g. "summarise the payment outages this year", "compare our leave and travel policies").
+- tool_question: needs LIVE data or an EXACT count, not documents: is a system up now, who is
+  on call or how to reach someone, the current status of an incident ticket or its corrective
+  actions, or how many documents/incidents per department, type, month or quarter.
 - conversational: greetings, thanks, or questions about what you can do.
 - out_of_scope: unrelated to the bank's work (general trivia, coding help, personal advice),
   or a request for harmful content.
@@ -176,6 +179,30 @@ Today's date: {{today}}.
 {{notes}}
 </notes>"""
 
+
+TOOL_PROMPT = f"""You choose tools to answer a question for {BANK_NAME}'s staff.
+Call the tools that give the facts needed, at most {{max_calls}} calls. Do not answer yourself.
+If the question has several parts, call a tool for EACH part, in the same reply (e.g. "is the
+card system up and who is on call?" needs service_status AND employee_directory).
+
+Tools this user may use: {{allowed_tools}}.
+- service_status: current state of systems (empty service for all).
+- employee_directory: staff, teams, extensions, who is on call.
+- incident_record: an incident's live ticket and corrective-action progress (ID like INC-2026-014).
+- python_analysis: exact counts of documents, grouped by department, document_type, month or
+  quarter, with filters (e.g. incident reports in 2026 by department).
+
+Today's date: {{today}}. Use exact dates for periods ("this year" = {{year}}-01-01 to {{year}}-12-31)."""
+
+TOOLS_DENIED_MESSAGE = (
+    "Your role doesn't have access to the tools needed for this question. "
+    "If you need this information, please ask an analyst or your manager."
+)
+
+TOOLS_UNAVAILABLE_MESSAGE = (
+    "The live enterprise data service is temporarily unavailable, so I can't answer this right now. "
+    "Please try again in a few minutes."
+)
 
 OUT_OF_SCOPE_MESSAGE = (
     f"I'm {BANK_NAME}'s internal knowledge assistant, so I can only help with questions about "

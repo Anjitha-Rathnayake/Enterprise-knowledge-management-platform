@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     login_rate_limit_capacity: int = Field(default=5, ge=1)
     login_rate_limit_refill_per_second: float = Field(default=0.1, gt=0)  # one more try every 10 s
 
+    # --- Tools (MCP server and analysis) ---
+    mcp_timeout_seconds: float = 20.0  # one MCP call, including starting the server
+    tool_max_calls: int = Field(default=3, ge=1, le=6)  # tool calls per question
+    tool_max_rounds: int = Field(default=2, ge=1, le=4)  # choose-run-look rounds per question
+
     # --- Service URLs ---
     api_base_url: str = "http://localhost:8000"
     mcp_server_url: str = "http://localhost:8001"

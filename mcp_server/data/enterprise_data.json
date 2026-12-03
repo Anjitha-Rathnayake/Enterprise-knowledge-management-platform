@@ -1,0 +1,56 @@
+{
+  "_note": "Dummy data for the assessment. Fictional people, systems and figures.",
+  "as_of": "2026-12-04T09:00:00+05:30",
+  "services": [
+    {"service": "Payment Gateway", "status": "operational", "uptime_30d_percent": 99.97, "last_incident": "INC-2026-014", "owner_team": "Payments Technology"},
+    {"service": "QR Payments", "status": "operational", "uptime_30d_percent": 99.99, "last_incident": "INC-2026-011", "owner_team": "Payments Technology"},
+    {"service": "Card Authorization (POS)", "status": "degraded", "uptime_30d_percent": 99.62, "last_incident": "INC-2026-033", "owner_team": "Card Services", "note": "Elevated authorization latency since 08:40; under investigation."},
+    {"service": "Inter-Bank Transfers", "status": "operational", "uptime_30d_percent": 99.95, "last_incident": "INC-2026-006", "owner_team": "Payments Technology"},
+    {"service": "Mobile Banking App", "status": "operational", "uptime_30d_percent": 99.90, "last_incident": "INC-2026-029", "owner_team": "Digital Channels"},
+    {"service": "Internet Banking", "status": "operational", "uptime_30d_percent": 99.93, "last_incident": "INC-2025-112", "owner_team": "Digital Channels"},
+    {"service": "ATM Network", "status": "maintenance", "uptime_30d_percent": 99.40, "last_incident": "INC-2026-027", "owner_team": "IT Operations", "note": "Planned switch upgrade 02:00-04:00 tonight."},
+    {"service": "Core Banking", "status": "operational", "uptime_30d_percent": 99.99, "last_incident": "INC-2026-003", "owner_team": "IT Operations"}
+  ],
+  "employees": [
+    {"name": "Nadeesha Perera", "title": "Payments Operations Lead", "team": "Payments Operations", "extension": "4410", "on_call": true},
+    {"name": "Kasun Jayawardena", "title": "Payments Tech Lead", "team": "Payments Technology", "extension": "4425", "on_call": false},
+    {"name": "Ishara Fernando", "title": "Site Reliability Engineer", "team": "SRE", "extension": "4630", "on_call": true},
+    {"name": "Ruwan Silva", "title": "Change Manager", "team": "IT Operations", "extension": "4502", "on_call": false},
+    {"name": "Dilini Wickramasinghe", "title": "Card Services Manager", "team": "Card Services", "extension": "4711", "on_call": true},
+    {"name": "Tharindu Bandara", "title": "Security Operations Analyst", "team": "Security", "extension": "4900", "on_call": true},
+    {"name": "Sanduni Rajapaksa", "title": "DBA Lead", "team": "Database Administration", "extension": "4655", "on_call": false},
+    {"name": "Malith Gunasekara", "title": "QA Lead", "team": "Quality Assurance", "extension": "4580", "on_call": false}
+  ],
+  "incidents": [
+    {"incident_id": "INC-2026-014", "title": "Payment Gateway Outage", "status": "closed", "severity": "SEV-1", "owner_team": "Payments Technology", "opened": "2026-09-12", "closed": "2026-10-20",
+     "corrective_actions": [
+       {"action": "CAB review for all gateway configuration changes", "owner": "Change Manager", "due": "2026-10-01", "status": "done"},
+       {"action": "Connection pool alerts", "owner": "SRE Team", "due": "2026-09-30", "status": "done"},
+       {"action": "Load test configuration changes", "owner": "QA Lead", "due": "2026-10-15", "status": "done"}
+     ]},
+    {"incident_id": "INC-2026-033", "title": "Card Authorization Timeouts", "status": "monitoring", "severity": "SEV-2", "owner_team": "Card Services", "opened": "2026-11-08", "closed": null,
+     "corrective_actions": [
+       {"action": "Fraud rules follow the standard change process", "owner": "Card Services Manager", "due": "2026-11-30", "status": "done"},
+       {"action": "Query performance test before rule deployment", "owner": "QA Lead", "due": "2026-12-15", "status": "in_progress"}
+     ]},
+    {"incident_id": "INC-2026-025", "title": "POS Authorization Slowness", "status": "closed", "severity": "SEV-2", "owner_team": "Card Services", "opened": "2026-06-30", "closed": "2026-07-20",
+     "corrective_actions": [
+       {"action": "DBA review for database changes", "owner": "DBA Lead", "due": "2026-07-31", "status": "done"}
+     ]},
+    {"incident_id": "INC-2026-019", "title": "Salary Payment Batch Failure", "status": "closed", "severity": "SEV-2", "owner_team": "Corporate Payments", "opened": "2026-04-25", "closed": "2026-05-30",
+     "corrective_actions": [
+       {"action": "File validation at upload", "owner": "Corporate Payments Lead", "due": "2026-05-31", "status": "done"},
+       {"action": "Alert on rejected records", "owner": "Corporate Payments Lead", "due": "2026-06-15", "status": "overdue"}
+     ]},
+    {"incident_id": "INC-2026-011", "title": "QR Payment Outage", "status": "closed", "severity": "SEV-2", "owner_team": "Payments Technology", "opened": "2026-02-14", "closed": "2026-03-10",
+     "corrective_actions": [
+       {"action": "Review standard change eligibility", "owner": "Change Manager", "due": "2026-03-31", "status": "done"},
+       {"action": "Pool usage alerts", "owner": "SRE Team", "due": "2026-03-15", "status": "done"}
+     ]},
+    {"incident_id": "INC-2026-008", "title": "Inter-Bank Fund Transfer Failures", "status": "closed", "severity": "SEV-2", "owner_team": "Payments Technology", "opened": "2026-01-19", "closed": "2026-03-20",
+     "corrective_actions": [
+       {"action": "Circuit breaker and exponential backoff", "owner": "Payments Tech Lead", "due": "2026-03-15", "status": "done"},
+       {"action": "Third-party SLA review with switch provider", "owner": "Vendor Manager", "due": "2026-04-30", "status": "in_progress"}
+     ]}
+  ]
+}

@@ -24,15 +24,19 @@ log = get_logger(__name__)
 ALL_ROLES = frozenset(Role)
 ANALYSTS_AND_ADMINS = frozenset({Role.ANALYST, Role.ADMINISTRATOR})
 
-# Tool name -> roles allowed to use it. MCP tools are added with the MCP server.
+# Tool name -> roles allowed to use it.
 TOOL_PERMISSIONS: dict[str, frozenset[Role]] = {
     # Read documents. What each role finds is limited by document access levels (rbac.py).
     "knowledge_search": ALL_ROLES,
     # Research agent (RLM): reads whole documents for questions that span many of them.
     # Same document limits as search: each role only reads the access levels it may see.
     "document_research": ALL_ROLES,
-    # Runs calculations over retrieved data (counts, trends): analysis work, not front-line staff.
+    # Exact counts over the documents the role may read: analysis work, not front-line staff.
     "python_analysis": ANALYSTS_AND_ADMINS,
+    # MCP server (mcp_server/server.py): live enterprise data.
+    "service_status": ALL_ROLES,  # is a system up? Everyone may need to tell customers
+    "employee_directory": ANALYSTS_AND_ADMINS,  # staff contact details: personal data
+    "incident_record": ANALYSTS_AND_ADMINS,  # live ticket details
 }
 
 

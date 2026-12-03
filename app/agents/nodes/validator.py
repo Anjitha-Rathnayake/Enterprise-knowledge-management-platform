@@ -29,7 +29,7 @@ from app.security.guardrails import check_answer
 log = get_logger(__name__)
 
 NODE = "validator"
-GROUNDED_INTENTS = {"knowledge_question", "research_question"}
+GROUNDED_INTENTS = {"knowledge_question", "research_question", "tool_question"}
 
 
 def make_validator_node():

@@ -18,6 +18,7 @@ from langchain_core.tracers.langchain import wait_for_all_tracers
 from langgraph.store.memory import InMemoryStore
 
 from app.agents.graph import build_graph, create_memory_checkpointer, open_agent_dependencies
+from app.agents.citations import normalize_citations
 from app.agents.runner import run_chat_turn
 from app.agents.state import AgentContext
 from app.auth.rbac import Role
@@ -53,6 +54,8 @@ def describe(event: dict) -> str:
         extra = f" model={event.get('model')}" if event.get("model") else f" ({event.get('reason')})"
         unverified = event.get("unverified_citations")
         return f"[{node}] answer done{extra}" + (f"  UNVERIFIED citations: {unverified}" if unverified else "")
+    if kind == "tool_result":
+        return f"[{node}] {event['tool']}: {event['status']}"
     if kind == "input_checked":
         return f"[{node}] input checked, masked: {event['masked'] or 'nothing'}"
     if kind == "injection_check":
@@ -105,7 +108,7 @@ async def ask(graph, question: str, context: AgentContext) -> None:
 
     if not streamed_answer:  # fixed messages are not streamed by an LLM
         print(f"\nAssistant: {final.get('answer', '')}")
-    elif final.get("answer", "") != streamed_text:  # the validator changed the final answer
+    elif final.get("answer", "") != normalize_citations(streamed_text).strip():  # the validator changed it
         print(f"\n{GREY}[validator] final answer:{RESET}\n{final.get('answer', '')}")
     print()
     if final.get("citations"):

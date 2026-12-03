@@ -52,6 +52,7 @@ EXAMPLE_QUESTIONS = [
     "What caused INC-2026-014 and what are the corrective actions?",
     "What is the runbook for a failed card payment batch?",
     "Summarise the payment outages in 2026 and what they had in common.",
+    "Is card authorization working right now, and who is on call for card services?",
 ]
 
 st.set_page_config(page_title="Northwind Knowledge Assistant", page_icon="🏦", layout="wide")

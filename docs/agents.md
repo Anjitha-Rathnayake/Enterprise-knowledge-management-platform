@@ -5,13 +5,14 @@
 ```
 START ─► supervisor ──knowledge_question──► retrieval_agent ──► response_agent ─► validator ─► memory_agent ─► END
            │  │                                                    ▲  ▲
-           │  └──research_question──► research_agent (RLM) ────────┘  │
+           │  ├──research_question──► research_agent (RLM) ────────┤  │
+           │  └──tool_question──────► tool_executor (MCP, analysis)┘  │
            └────────── conversational / out_of_scope / blocked ───────┘
 ```
 
 Defined in `app/agents/graph.py`. Before the graph starts, the message is cleaned and
 sensitive data masked; see the guardrails in [security.md](security.md). Later steps add the
-tool executor (MCP and analysis tools) and a human-approval node.
+human-approval node.
 
 | Agent | Job | LLM? | File |
 |---|---|---|---|
@@ -19,6 +20,7 @@ tool executor (MCP and analysis tools) and a human-approval node.
 | **Retrieval agent** | Runs the searches through the `knowledge_search` tool, picks the evidence, retries without filters if needed | No | `nodes/retrieval.py` |
 | **Research agent (RLM)** | For questions spanning many documents: explores a catalog, plans what to read, reads whole documents in recursive batches, condenses the notes. See [rlm.md](rlm.md) | Yes: planner (main model), readers (smaller model) | `nodes/research.py`, `app/rlm/` |
 | **Response agent** | Writes the cited answer, or a fixed message when there is no evidence | Yes, only when there is evidence | `nodes/response.py` |
+| **Tool agent** | For live data and exact counts: chooses MCP and analysis tools (ReAct loop, up to 2 rounds, 3 calls), each checking the role. See [tools.md](tools.md) | Yes: tool calling | `nodes/tool_executor.py`, `app/tools/` |
 | **Validator** | Checks every LLM-written answer: prompt leak (blocked), citations, figures found in the sources, brand tone. Adds a note to the reader when something should be checked. See [security.md](security.md) | No (code checks) | `nodes/validator.py`, `app/security/guardrails.py` |
 | **Memory agent** | Saves safe long-term memories, records the conversation, updates the running summary. See [memory.md](memory.md) | Only for the summary (smaller model) | `nodes/memory.py` |
 

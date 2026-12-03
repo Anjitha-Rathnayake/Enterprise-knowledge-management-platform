@@ -10,6 +10,7 @@ Two separate things are passed through the graph:
        supervisor      -> plan, memories, memory_candidates
        retrieval_agent -> retrieved, retrieval
        research_agent  -> retrieved, retrieval, research   (questions spanning many documents)
+       tool_executor   -> retrieved, retrieval, tool_runs  (live data and counts)
        response_agent  -> answer, citations, messages, answered_by
        validator       -> validation (and answer, citations, messages if it changes the answer)
        memory_agent    -> summary, summarized_count
@@ -42,7 +43,7 @@ class AgentContext:
     session_id: str
 
 
-Intent = Literal["knowledge_question", "research_question", "conversational", "out_of_scope"]
+Intent = Literal["knowledge_question", "research_question", "tool_question", "conversational", "out_of_scope"]
 
 
 class SupervisorDecision(BaseModel):
@@ -52,6 +53,9 @@ class SupervisorDecision(BaseModel):
         description="knowledge_question: answerable from a few passages of the bank's internal documents. "
         "research_question: needs many documents read and combined, e.g. summarise, compare, list all, "
         "trends or patterns across incidents, policies or a period. "
+        "tool_question: needs live data or an exact count: current system status, staff contacts or who is "
+        "on call, an incident ticket's current status or action progress, or how many documents per "
+        "department/type/month. "
         "conversational: greetings, thanks, or questions about what the assistant can do. "
         "out_of_scope: unrelated to the bank's work, or a harmful request."
     )
@@ -153,6 +157,7 @@ class AgentState(TypedDict, total=False):
     retrieved: list[RetrievedChunk]
     retrieval: RetrievalReport | None
     research: ResearchReport | None
+    tool_runs: list[dict]  # {"tool", "args", "status": ok | denied | failed}
     answer: str
     answered_by: Literal["llm", "fixed"]  # fixed: a prepared message, no LLM involved
     citations: list[Citation]
@@ -177,6 +182,7 @@ def new_turn(question: str) -> dict:
         "retrieved": [],
         "retrieval": None,
         "research": None,
+        "tool_runs": [],
         "answer": "",
         "answered_by": "fixed",
         "citations": [],

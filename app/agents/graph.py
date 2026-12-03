@@ -3,6 +3,7 @@
     START -> supervisor --knowledge_question--> retrieval_agent --> response_agent -> validator -> memory_agent -> END
                   |  |                                                   ^ ^
                   |  +--research_question--> research_agent (RLM) -------+ |
+                  |  +--tool_question------> tool_executor (MCP, analysis)-+ |
                   +-------conversational / out_of_scope / blocked----------+
 
 Guardrails (app/security/): the user's message is cleaned and masked before the graph starts
@@ -15,8 +16,8 @@ Memory (see app/memory/):
   runtime.store.
 
 The research agent handles questions that span many documents (summarise, compare, list
-all); see app/rlm/. Later steps add the tool executor (MCP and analysis tools) and human
-approval as more nodes and edges here.
+all); see app/rlm/. The tool executor answers live-data and counting questions with the MCP
+server's tools and the Python analysis tool; see app/tools/.
 
 Dependencies (LLMs, search tool, settings) are created once and passed into the node
 factories. This keeps nodes easy to test (pass fakes) and avoids global state.
@@ -40,6 +41,7 @@ from app.agents.nodes.research import make_research_node
 from app.agents.nodes.response import make_response_node
 from app.agents.nodes.retrieval import make_retrieval_node
 from app.agents.nodes.supervisor import make_supervisor_node
+from app.agents.nodes.tool_executor import make_tool_executor_node
 from app.agents.nodes.validator import make_validator_node
 from app.agents.state import AgentContext, AgentState, SupervisorDecision
 from app.core.config import Settings
@@ -51,12 +53,15 @@ from app.retrieval.vector_store import create_pinecone_client
 from app.rlm.explorer import DocumentLibrary
 from app.rlm.planner import ResearchPlan
 from app.tools.knowledge_search import make_knowledge_search_tool
+from app.tools.mcp_client import McpClient, make_mcp_tools, stdio_server
+from app.tools.python_analysis import make_python_analysis_tool
 
 log = get_logger(__name__)
 
 SUPERVISOR = "supervisor"
 RETRIEVAL = "retrieval_agent"
 RESEARCH = "research_agent"
+TOOLS = "tool_executor"
 RESPONSE = "response_agent"
 VALIDATOR = "validator"
 MEMORY = "memory_agent"
@@ -70,6 +75,8 @@ class AgentDependencies:
     small_llm: Runnable  # smaller, faster model: conversation summaries and research reading
     research_planner_llm: Runnable  # returns a ResearchPlan object
     knowledge_search: BaseTool
+    tool_llm: Runnable  # chooses tool calls (MCP and analysis tools bound)
+    tools: list[BaseTool]  # MCP tools and python_analysis, for the tool agent
     library: DocumentLibrary  # whole documents for the research agent (empty: research is off)
 
 
@@ -88,6 +95,9 @@ async def open_agent_dependencies(settings: Settings) -> AsyncIterator[AgentDepe
     """Create the real dependencies and close the Pinecone connection afterwards."""
     async with create_pinecone_client(settings) as client:
         retriever = build_hybrid_retriever(settings, client)
+        library = load_library(settings)
+        tools = [*make_mcp_tools(McpClient(stdio_server(), settings.mcp_timeout_seconds)),
+                 make_python_analysis_tool(library)]
         yield AgentDependencies(
             settings=settings,
             supervisor_llm=build_llm(settings, structured_output=SupervisorDecision),
@@ -95,7 +105,9 @@ async def open_agent_dependencies(settings: Settings) -> AsyncIterator[AgentDepe
             small_llm=build_llm(settings, primary_model=settings.llm_fallback_model),
             research_planner_llm=build_llm(settings, structured_output=ResearchPlan),
             knowledge_search=make_knowledge_search_tool(retriever),
-            library=load_library(settings),
+            tool_llm=build_llm(settings, tools=tools),
+            tools=tools,
+            library=library,
         )
 
 
@@ -128,6 +140,8 @@ def route_after_supervisor(state: AgentState, research_available: bool = True) -
         return RESPONSE
     if plan.intent == "research_question":
         return RESEARCH if research_available else RETRIEVAL  # top passages beat no answer
+    if plan.intent == "tool_question":
+        return TOOLS
     return RETRIEVAL if plan.intent == "knowledge_question" else RESPONSE
 
 
@@ -139,6 +153,7 @@ def build_graph(
     graph.add_node(SUPERVISOR, make_supervisor_node(deps.supervisor_llm, deps.settings))
     graph.add_node(RETRIEVAL, make_retrieval_node(deps.knowledge_search, deps.settings))
     graph.add_node(RESEARCH, make_research_node(deps.research_planner_llm, deps.small_llm, deps.library, deps.settings))
+    graph.add_node(TOOLS, make_tool_executor_node(deps.tool_llm, deps.tools, deps.settings))
     graph.add_node(RESPONSE, make_response_node(deps.response_llm, deps.settings))
     graph.add_node(VALIDATOR, make_validator_node())
     graph.add_node(MEMORY, make_memory_node(deps.small_llm, deps.settings))
@@ -146,10 +161,11 @@ def build_graph(
     research_available = len(deps.library) > 0
     graph.add_edge(START, SUPERVISOR)
     graph.add_conditional_edges(
-        SUPERVISOR, lambda state: route_after_supervisor(state, research_available), [RETRIEVAL, RESEARCH, RESPONSE]
+        SUPERVISOR, lambda state: route_after_supervisor(state, research_available), [RETRIEVAL, RESEARCH, TOOLS, RESPONSE]
     )
     graph.add_edge(RETRIEVAL, RESPONSE)
     graph.add_edge(RESEARCH, RESPONSE)
+    graph.add_edge(TOOLS, RESPONSE)
     graph.add_edge(RESPONSE, VALIDATOR)
     graph.add_edge(VALIDATOR, MEMORY)
     graph.add_edge(MEMORY, END)

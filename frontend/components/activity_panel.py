@@ -21,6 +21,7 @@ STATUS_ICONS = {"waiting": "⚪", "running": "⏳", "done": "✅", "skipped": "�
 INTENT_LABELS = {
     "knowledge_question": "Knowledge question (search the documents)",
     "research_question": "Research question (read and combine many documents)",
+    "tool_question": "Live data or count (MCP and analysis tools)",
     "conversational": "Conversational (no search needed)",
     "out_of_scope": "Out of scope (politely declined)",
 }
@@ -34,6 +35,11 @@ def describe(event: dict[str, Any]) -> str:
     if kind == "plan_ready":
         queries = ", ".join(f"“{q}”" for q in event.get("search_queries", [])) or "none"
         return f"Plan ready ({event.get('planned_by')}): intent **{event.get('intent')}**, searches: {queries}"
+    if kind == "tool_call" and "query" not in event.get("args", {}):
+        return f"Tool `{event.get('tool')}` with {event.get('args') or 'no arguments'}"
+    if kind == "tool_result":
+        icons = {"ok": "✅", "denied": "🚫 refused: your role may not use it", "failed": "⚠️ failed"}
+        return f"Tool `{event.get('tool')}`: {icons.get(event.get('status'), event.get('status'))}"
     if kind == "tool_call":
         args = event.get("args", {})
         extra = {k: v for k, v in args.items() if k != "query"}
@@ -137,7 +143,7 @@ def render_plan(turn: TurnState) -> None:
 
 
 def render_retrieval(turn: TurnState) -> None:
-    calls = [event for event in turn.activity if event.get("type") == "tool_call"]
+    calls = [e for e in turn.activity if e.get("type") == "tool_call" and e.get("node") == "retrieval_agent"]
     done = turn.last("retrieval_done")
     if not calls and not done:
         return
@@ -156,6 +162,16 @@ def render_retrieval(turn: TurnState) -> None:
             rows = turn.sources or done.get("sources", [])
             if rows:
                 st.dataframe(score_table(rows), hide_index=True, width="stretch")
+
+
+def render_tools(turn: TurnState) -> None:
+    events = [e for e in turn.activity if e.get("node") == "tool_executor" and e.get("type") in {"tool_call", "tool_result"}]
+    if not events:
+        return
+    with st.container(border=True):
+        st.markdown("**🧰 Tool agent** (MCP server and Python analysis)")
+        for event in events:
+            st.markdown(f"- {describe(event)}")
 
 
 def render_research(turn: TurnState) -> None:
@@ -321,6 +337,7 @@ def render_activity_panel(turn: TurnState | None, turns_in_session: int) -> None
     render_plan(turn)
     render_retrieval(turn)
     render_research(turn)
+    render_tools(turn)
     render_response(turn)
     render_guardrails(turn)
     render_memory(turn, turns_in_session)

@@ -67,6 +67,9 @@ python -m scripts.chat "Summarise the payment outages in 2026" --role analyst
 See [docs/agents.md](docs/agents.md) for the agent design. Questions that span many documents
 (summarise, compare, list all) go to the **research agent**, which reads whole documents in
 recursive batches instead of the top search results: see [docs/rlm.md](docs/rlm.md).
+Questions about live data (is a system up, who is on call, an incident ticket's status) or
+exact counts go to the **tool agent**, which uses an MCP server with dummy enterprise data and
+a Python analysis tool: see [docs/tools.md](docs/tools.md).
 
 ## Run the API
 

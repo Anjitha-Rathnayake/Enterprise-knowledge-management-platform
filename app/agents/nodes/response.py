@@ -12,6 +12,7 @@ How the answer is produced depends on the situation:
 | relevant sources found            | answer from the sources, with citations    | yes         |
 | research: notes from many docs    | answer from the notes, with coverage line  | yes         |
 | research: nothing could be read   | fixed "temporarily unavailable" message    | no          |
+| tools: all refused / all failed    | fixed "no access" / "unavailable" message  | no          |
 | LLM fails                         | fixed "temporarily unavailable" message    | (failed)    |
 
 Fixed messages are used whenever there is no evidence to answer from: if the LLM is never
@@ -34,6 +35,8 @@ from app.agents.prompts import (
     RESEARCH_RESPONSE_PROMPT,
     RESPONSE_PROMPT,
     SEARCH_UNAVAILABLE_MESSAGE,
+    TOOLS_DENIED_MESSAGE,
+    TOOLS_UNAVAILABLE_MESSAGE,
     format_sources,
     research_coverage,
     today,
@@ -80,6 +83,15 @@ def make_response_node(llm: Runnable, settings: Settings):
             system = RESEARCH_RESPONSE_PROMPT.format(
                 today=today(), user_context=background, coverage=research_coverage(research, chunks), notes=research.notes
             )
+        elif plan.intent == "tool_question" and not chunks:
+            runs = state.get("tool_runs", [])
+            if retrieval is not None and retrieval.error:  # could not even choose tools
+                return _fixed_answer(LLM_UNAVAILABLE_MESSAGE, "llm_unavailable")
+            if runs and all(run["status"] == "denied" for run in runs):
+                return _fixed_answer(TOOLS_DENIED_MESSAGE, "tools_denied")
+            if any(run["status"] == "failed" for run in runs):
+                return _fixed_answer(TOOLS_UNAVAILABLE_MESSAGE, "tools_unavailable")
+            return _fixed_answer(NOT_FOUND_MESSAGE, "no_relevant_sources")
         elif retrieval is not None and retrieval.error:
             return _fixed_answer(SEARCH_UNAVAILABLE_MESSAGE, "search_unavailable")
         elif not chunks:

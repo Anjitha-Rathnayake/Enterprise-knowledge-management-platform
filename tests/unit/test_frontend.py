@@ -89,6 +89,7 @@ def test_client_reads_the_real_api_stream(app):
     assert turn.answer.endswith("[INC-2026-014-RCA: Root Cause].")
     # A knowledge question goes through retrieval, so the research agent is skipped.
     assert turn.node_status == {"supervisor": "done", "retrieval_agent": "done", "research_agent": "skipped",
+                                "tool_executor": "skipped",
                                 "response_agent": "done", "validator": "done", "memory_agent": "done"}
     assert turn.citations[0]["verified"] is True
     assert turn.last("tool_call")["tool"] == "knowledge_search"

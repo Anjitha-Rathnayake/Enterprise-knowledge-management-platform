@@ -1,7 +1,8 @@
 """Finding and checking citations in an answer.
 
 The response agent is told to cite sources as [DOC-ID: Section]. gpt-oss sometimes uses
-【DOC-ID: Section】 instead, so both forms are accepted and normalised to square brackets.
+【DOC-ID: Section】 instead, and Unicode hyphens inside IDs, so these are normalised to
+square brackets and plain hyphens.
 
 A citation is "verified" when its document was actually retrieved for this question.
 A citation to a document that was not retrieved is a likely hallucination. (The validator
@@ -14,7 +15,8 @@ from collections.abc import Sequence
 from app.agents.state import Citation
 from app.retrieval.models import RetrievedChunk
 
-_CITATION = re.compile(r"[\[【]\s*([A-Z0-9][A-Z0-9-]{2,40})\s*:\s*([^\]】\n]{1,120}?)\s*[\]】]")
+# An optional "Source:" prefix ([Source: INC-1: Root Cause]) is accepted and dropped.
+_CITATION = re.compile(r"[\[【]\s*(?:(?i:sources?)\s*:\s*)?([A-Z0-9][A-Z0-9-]{2,40})\s*:\s*([^\]】\n]{1,120}?)\s*[\]】]")
 
 
 def strip_citations(text: str) -> str:
@@ -22,8 +24,14 @@ def strip_citations(text: str) -> str:
     return _CITATION.sub(" ", text)
 
 
+# Unicode hyphens (U+2010 hyphen, U+2011 non-breaking hyphen) that gpt-oss sometimes writes
+# instead of "-", which would hide "INC‑2026‑014" from the citation check.
+_UNICODE_HYPHENS = str.maketrans({"‐": "-", "‑": "-"})
+
+
 def normalize_citations(text: str) -> str:
-    """【INC-1: Root Cause】 -> [INC-1: Root Cause]"""
+    """【INC-1: Root Cause】 -> [INC-1: Root Cause]; INC‑1 (Unicode hyphens) -> INC-1."""
+    text = text.translate(_UNICODE_HYPHENS)
     return _CITATION.sub(lambda match: f"[{match.group(1)}: {match.group(2)}]", text)
 
 
