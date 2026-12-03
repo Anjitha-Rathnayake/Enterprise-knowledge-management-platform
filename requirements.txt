@@ -1,0 +1,33 @@
+# Backend
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+httpx
+structlog
+python-dotenv
+pyjwt
+
+# Agents and LLM
+langgraph
+langchain
+langchain-core
+langsmith
+# Add the provider package once the model is chosen, e.g. langchain-anthropic or langchain-openai
+
+# Retrieval
+pinecone
+pinecone-text
+
+# MCP
+mcp
+
+# Frontend
+streamlit
+
+# Analysis
+pandas
+
+# Testing
+pytest
+pytest-asyncio

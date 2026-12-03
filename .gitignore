@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environment
+.venv/
+venv/
+
+# Secrets: never commit API keys
+.env
+
+# Assignment brief: kept locally, not published in the public repo
+references/*.pdf
+
+# Local runtime data
+*.sqlite
+*.db
+logs/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

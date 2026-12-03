@@ -1,1 +1,46 @@
 # Enterprise Knowledge Management Platform
+
+An AI assistant that answers employee questions from a bank's internal documents
+(policies, architecture docs, runbooks, incident reports, product specs and meeting notes).
+It uses LangGraph agents, hybrid search on Pinecone, recursive document analysis (RLM),
+role-based access control and LangSmith tracing.
+
+## Project structure
+
+```
+├── app/                    FastAPI backend
+│   ├── main.py             App entry point
+│   ├── api/                HTTP routes (chat streaming, auth, admin, feedback, health)
+│   ├── core/               Settings, structured logging, exceptions
+│   ├── auth/               Demo users, tokens, role permissions (RBAC)
+│   ├── security/           Prompt injection checks, input validation, guardrails, rate limiter
+│   ├── agents/             LangGraph graph, shared state, prompts
+│   │   └── nodes/          Supervisor, retrieval, research, tool executor,
+│   │                       human approval, validator, response
+│   ├── rlm/                Recursive Language Model engine
+│   ├── retrieval/          Embeddings, BM25, Pinecone, hybrid scoring, reranking
+│   ├── ingestion/          Load, chunk and index documents
+│   ├── memory/             Session and long-term memory
+│   ├── tools/              Knowledge search, Python analysis, MCP client
+│   ├── llm/                LLM client with retries and fallback
+│   └── observability/      LangSmith tracing, agent activity events
+├── mcp_server/             MCP server with dummy employee, service and incident data
+├── frontend/               Streamlit chat app and agent activity panel
+├── data/documents/         Mock bank documents, one folder per document type
+├── scripts/                Generate mock documents, index them into Pinecone
+├── tests/                  Unit, integration, security and evaluation tests
+├── docs/                   Architecture, design decisions, assumptions and trade-offs
+├── docker/                 Dockerfiles
+├── references/             Assignment brief (local only, not committed)
+├── .env.example            Settings template
+└── requirements.txt        Python packages
+```
+
+## Setup
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env      # then add your API keys
+```
