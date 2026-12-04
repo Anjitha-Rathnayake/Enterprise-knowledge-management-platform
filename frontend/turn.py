@@ -102,8 +102,10 @@ class TurnState:
         """Every place where the assistant fell back to a safer, simpler behaviour."""
         reasons = [event["reason"] for event in self.activity if event.get("type") in {"degraded", "retrieval_retry"}]
         retrieval = self.last("retrieval_done")
-        if retrieval and retrieval.get("status") in {"partial", "failed"}:
-            reasons.append(f"Search was {retrieval['status']}: some document collections could not be searched")
+        if retrieval and retrieval.get("status") == "failed":
+            reasons.append("Search failed: no document collection could be searched")
+        elif retrieval and retrieval.get("status") == "partial":
+            reasons.append("Search was partial: some document collections could not be searched")
         response = self.last("response_done")
         if response and response.get("reason") in SERVICE_FAILURES:
             reasons.append(SERVICE_FAILURES[response["reason"]])

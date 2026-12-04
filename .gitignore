@@ -32,3 +32,6 @@ Thumbs.db
 # Generated at ingestion time (BM25 keyword statistics)
 data/index/
 data/memory/
+
+# Demo video: too large for GitHub, linked from the README instead
+*.mp4
